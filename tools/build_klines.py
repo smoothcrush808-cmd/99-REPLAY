@@ -2,8 +2,10 @@
 
 data.binance.vision 현물 BTCUSDT 1분봉 아카이브(zip) → data/klines/{1m,5m,15m,1h}/YYYY-MM.bin + index.json
 
-- 범위: 2022-01-01 00:00 KST ~ 2024-12-06 23:59 KST (관점방 내보내기 시각까지)
+- 범위: 2022-01-01 00:00 KST ~ 어제(UTC) 23:59 — 실행할 때마다 끝이 늘어난다 (2026-12-05: 관점방 끝 2024-12-06에서 현재까지로)
   → KST 시작이 UTC 2021-12-31 15:00 이라 2021-12-31 일간 파일도 받는다.
+  → 지난 UTC 달까지는 월간 zip, 이번 UTC 달은 일간 zip(어제까지). 그 뒤(오늘)는 페이지가 바이낸스에서 직접 받아 붙인다.
+  → `--until YYYY-MM-DD`(UTC, 포함)로 끝을 정할 수 있다.
 - 월 파일은 **KST 달** 기준으로 나눈다 (화면이 KST라서). 1h 봉도 KST 자정 = UTC 15시 정각이라 한 달에만 속한다.
 - 형식: 봉마다 int32 little-endian 5개 = 20바이트
     t(분 단위 UTC epoch, 봉 시작) · o · h · l · c (가격 ×100 정수 — 소수 둘째 자리까지 그대로)
@@ -24,6 +26,7 @@ import io
 import json
 import sys
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from array import array
@@ -34,22 +37,22 @@ SYMBOL = 'BTCUSDT'
 BASE = 'https://data.binance.vision/data/spot'
 KST = 9 * 3600
 START = int(datetime(2022, 1, 1, tzinfo=timezone(timedelta(hours=9))).timestamp())   # 포함
-END = int(datetime(2024, 12, 7, tzinfo=timezone(timedelta(hours=9))).timestamp())    # 제외 (12-06 23:59 KST 봉까지)
+END = 0   # 제외 — main()에서 정한다 (기본: 오늘 UTC 0시 = 어제 UTC 23:59 봉까지)
 IVS = {'1m': 60, '5m': 300, '15m': 900, '1h': 3600}
 SCALE = 100
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def archive_list() -> list[tuple[str, str]]:
-    """(종류, 이름) — 종류는 monthly/daily, 이름은 YYYY-MM 또는 YYYY-MM-DD"""
+def archive_list(last: date) -> list[tuple[str, str]]:
+    """(종류, 이름) — 종류는 monthly/daily, 이름은 YYYY-MM 또는 YYYY-MM-DD. last = 마지막 UTC 날(포함)"""
     out = [('daily', '2021-12-31')]
     y, m = 2022, 1
-    while (y, m) <= (2024, 11):
+    while (y, m) < (last.year, last.month):
         out.append(('monthly', f'{y}-{m:02d}'))
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
-    for d in range(1, 7):
-        out.append(('daily', f'2024-12-{d:02d}'))
+    for d in range(1, last.day + 1):
+        out.append(('daily', f'{last.year}-{last.month:02d}-{d:02d}'))
     return out
 
 
@@ -66,6 +69,12 @@ def fetch(url: str, tries: int = 4) -> bytes:
         try:
             with urllib.request.urlopen(url, timeout=60) as r:
                 return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404:  # 아직 안 올라온 파일 — 다시 해도 같다
+                raise
+            if i == tries - 1:
+                raise
+            time.sleep(2 ** (i + 1))
         except Exception as e:  # 네트워크 오류는 몇 번 더
             if i == tries - 1:
                 raise
@@ -179,14 +188,31 @@ def main() -> None:
     ap.add_argument('--cache', type=Path, default=default_cache, help=f'zip 캐시 폴더 (기본 {default_cache})')
     ap.add_argument('--out', type=Path, default=ROOT / 'data' / 'klines', help='출력 폴더 (기본 data/klines)')
     ap.add_argument('--no-download', action='store_true', help='받지 않고 캐시에 있는 zip만 쓴다')
+    ap.add_argument('--until', help='마지막 UTC 날짜(포함) YYYY-MM-DD — 기본 어제(UTC)')
     args = ap.parse_args()
+    global END
+    last = date.fromisoformat(args.until) if args.until else datetime.now(timezone.utc).date() - timedelta(days=1)
+    END = int(datetime(last.year, last.month, last.day, tzinfo=timezone.utc).timestamp()) + 86400
+    print(f'범위 끝: UTC {last} 23:59 까지')
 
     args.cache.mkdir(parents=True, exist_ok=True)
     print(f'캐시: {args.cache}')
     rows: dict[int, tuple[int, int, int, int, int]] = {}
     missing = []
-    for kind, name in archive_list():
-        p = ensure_zip(args.cache, kind, name, not args.no_download)
+    todo = archive_list(last)
+    while todo:
+        kind, name = todo.pop(0)
+        try:
+            p = ensure_zip(args.cache, kind, name, not args.no_download)
+        except urllib.error.HTTPError as e:
+            # 지난달 월간 zip은 달이 끝나고 며칠 뒤에 올라온다 → 그 달은 일간 zip으로
+            if e.code != 404 or kind != 'monthly':
+                raise
+            y, m = map(int, name.split('-'))
+            nd = (date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)).day
+            todo[0:0] = [('daily', f'{name}-{d:02d}') for d in range(1, nd + 1) if date(y, m, d) <= last]
+            print(f'  ! 월간 {name} 아직 없음 — 일간 {nd}개로')
+            continue
         if not p:
             missing.append(name)
             continue
