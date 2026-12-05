@@ -458,6 +458,11 @@
 
   /* ───────── 폰 (app.js가 html.phone / html.phone-h를 붙인다) ───────── */
   html.phone .legend { font-size:12.5px; gap:2px 10px; flex-wrap:nowrap; white-space:nowrap; }
+  /* 1초 리플레이 봉: 거래량 · 매수 %는 둘째 줄 (가격축과 겹치지 않게) */
+  html.phone .legend:has(.vrow) { flex-wrap:wrap; }
+  .legend .vrow { flex-basis:100%; display:flex; gap:2px 10px; }
+  /* 폰 세로: 높이를 실제 화면 높이로 (홈 화면 앱에서 100dvh가 상태바만큼 짧아 아래가 비던 것) */
+  html.phone:not(.wide) .app { height:var(--vh, 100dvh); }
   /* 가로(와이드·실제 가로): 관점 패널은 차트 위로 나오는 서랍, 닫으면 차트가 폭을 다 쓴다 */
   html.phone-h .app, html.phone-h .app.noside { position:relative; grid-template-columns: 46px minmax(0, 1fr) 0 !important; }
   html.phone-h .side, html.phone-h .app.noside .side, html.phone-h .side.open {
@@ -916,6 +921,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.1.0/dist/lightweight-charts.standalone.production.js"></script>
 <!-- 고칠 때마다 v를 올린다: 배포 직후 브라우저가 옛 app.js를 쓰지 않도록 -->
-<script src="app.js?v=25"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>

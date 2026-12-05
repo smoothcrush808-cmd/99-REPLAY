@@ -620,9 +620,10 @@ function updateLegend() {
   const cls = bar.close >= bar.open ? 'u' : 'd';
   // 1초 리플레이로 쌓은 봉: 거래량(BTC) · 그 봉의 시장가 매수 비율
   const vol = bar.v == null ? '' : `<span>V <b>${bar.v.toFixed(1)}</b></span><span>매수 <b class="${bar.v > 0 && bar.b / bar.v >= 0.5 ? 'u' : 'd'}">${bar.v > 0 ? Math.round(bar.b / bar.v * 100) + '%' : '—'}</b></span>`;
-  if (isPhone()) { // 폰: 한 줄 (시각 · 종가 · 변화율)
+  if (isPhone()) { // 폰: 한 줄 (시각 · 종가 · 변화율) — 1초 리플레이 봉이면 거래량·매수 %는 둘째 줄
     ui.legend.innerHTML = `<span class="t">${fmtChartTime(bar.time)}</span><b class="${cls}">${fmtPrice(bar.close)}</b>` +
-      `<span class="${cls}">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</span>` + vol + (S.busy ? '<span class="busy">…</span>' : '');
+      `<span class="${cls}">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</span>` + (S.busy ? '<span class="busy">…</span>' : '') +
+      (vol ? `<span class="vrow">${vol}</span>` : '');
     return;
   }
   ui.legend.innerHTML =
@@ -1042,7 +1043,8 @@ const marks = (() => {
     const x = timeToX(Math.floor((Q.t0 + KST) / sec()) * sec());
     if (x != null && x >= -2 && x <= w + 2) {
       vline(ctx, x, h, Q.on ? C.now : 'rgba(247,147,26,0.45)', [6, 4]);
-      tag(ctx, Math.min(x + 3, w - 80 * k), 6, '1초 시작', C.now, C.bg);
+      const lg = ui.legend, ty = lg.offsetHeight ? lg.offsetTop + lg.offsetHeight + 4 : 6; // 시세 표시 아래 (겹치지 않게)
+      tag(ctx, Math.min(x + 3, w - 80 * k), ty, '1초 시작', C.now, C.bg);
     }
     for (const g of Q.guesses) {
       const gx = timeToX(Math.floor((g.t + KST) / sec()) * sec()), gy = series.priceToCoordinate(g.price);
