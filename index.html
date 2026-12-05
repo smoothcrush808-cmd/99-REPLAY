@@ -462,7 +462,7 @@
   html.phone .legend:has(.vrow) { flex-wrap:wrap; }
   .legend .vrow { flex-basis:100%; display:flex; gap:2px 10px; }
   /* 폰 세로: 높이를 실제 화면 높이로 (홈 화면 앱에서 100dvh가 상태바만큼 짧아 아래가 비던 것) */
-  html.phone:not(.wide) .app { height:var(--vh, 100dvh); }
+  html.phone:not(.wide), html.phone:not(.wide) body, html.phone:not(.wide) .app { height:var(--vh, 100dvh); }
   /* 가로(와이드·실제 가로): 관점 패널은 차트 위로 나오는 서랍, 닫으면 차트가 폭을 다 쓴다 */
   html.phone-h .app, html.phone-h .app.noside { position:relative; grid-template-columns: 46px minmax(0, 1fr) 0 !important; }
   html.phone-h .side, html.phone-h .app.noside .side, html.phone-h .side.open {
@@ -806,6 +806,7 @@
     <h3>그림 · 리플레이 답 저장 · 옮기기</h3>
     <p class="sub">그림·북마크·리플레이 답은 이 기기 브라우저에 자동 저장됩니다. 다른 기기로 옮기거나 매매 볼트로 가져갈 때는 여기서 내보내고, 받는 기기에서 가져오세요. 가져오기는 <b>합치기</b>입니다 (기존 것 유지, 같은 것은 중복 안 됨).</p>
     <div>지금 그림 <span class="count" id="drawCount">0</span>개 · 북마크 <span class="count" id="bmCount2">0</span>개 · 리플레이 답 <span class="count" id="ansCount">0</span>매매</div>
+    <p class="sub" id="dbgLine" style="margin:8px 0 0;font-family:var(--mono);font-size:11px"></p>
 
     <div class="label">내보내기</div>
     <div class="row" style="margin-top:0">
@@ -921,6 +922,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.1.0/dist/lightweight-charts.standalone.production.js"></script>
 <!-- 고칠 때마다 v를 올린다: 배포 직후 브라우저가 옛 app.js를 쓰지 않도록 -->
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

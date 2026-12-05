@@ -49,11 +49,18 @@ const wide = (() => {
     return Array.from(list, r => new DOMRect(r.top, W() - r.right, r.height, r.width));
   };
 
+  // 홈 화면 앱(검은 반투명 상태바)에서 iOS가 창 높이를 상태바만큼 짧게 알려 주면 아래가 빈다 → 세로일 땐 화면 높이를 쓴다
+  const fullH = () => {
+    const ih = window.innerHeight;
+    let sa = navigator.standalone === true;
+    try { sa = sa || matchMedia('(display-mode: standalone)').matches; } catch {}
+    return sa && window.innerWidth < ih && screen.height > ih ? screen.height : ih;
+  };
   function apply(want) {
     // 폰을 실제로 가로로 돌렸으면 이중 회전이 되므로 끈다 (옛 index.html이면 #root가 없어 못 켬)
     on = !!want && !!root && window.innerWidth < window.innerHeight && window.innerWidth <= 720;
     html.style.setProperty('--vw', window.innerWidth + 'px');
-    html.style.setProperty('--vh', window.innerHeight + 'px');
+    html.style.setProperty('--vh', fullH() + 'px');
     html.classList.toggle('wide', on);
     const b = document.getElementById('wideBtn');
     if (b) b.classList.toggle('on', !!want);
@@ -3091,6 +3098,13 @@ function exportPayload() {
 }
 function countsText() { return `그림 ${drawings.count()}개 · 북마크 ${bookmarks.count()}개 · 리플레이 답 ${answers.count()}매매`; }
 $('dataBtn').addEventListener('click', () => {
+  // 화면 높이 확인용 (폰 아래 빈칸 문제를 볼 때 이 줄을 캡쳐)
+  const pr = document.createElement('div');
+  pr.style.cssText = 'position:fixed;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);visibility:hidden';
+  document.body.appendChild(pr);
+  const cs = getComputedStyle(pr), app = document.querySelector('.app').getBoundingClientRect();
+  $('dbgLine').textContent = `화면 ${screen.width}×${screen.height} · 창 ${innerWidth}×${innerHeight} · 보이는 ${window.visualViewport ? Math.round(visualViewport.height) : '-'} · 문서 ${document.documentElement.clientHeight} · 앱 ${Math.round(app.top)}~${Math.round(app.bottom)} · 위 ${parseFloat(cs.paddingTop)} 아래 ${parseFloat(cs.paddingBottom)} · ${navigator.standalone ? '홈 화면 앱' : '브라우저'} · v=27`;
+  pr.remove();
   $('drawCount').textContent = drawings.count();
   $('bmCount2').textContent = bookmarks.count();
   $('ansCount').textContent = answers.count();
