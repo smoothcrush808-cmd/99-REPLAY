@@ -1,4 +1,5 @@
-// 관점방 리플레이 — BTC 심리차트(고정 과거 시세 2022-01 ~ 2024-12-06) 위에 관점방 글 읽기 + 매매 리플레이 (빌드 없음)
+// 99 리플레이 — BTC 심리차트(2022-01 ~ 지금) · 탭 둘: 「차트」(1초 리플레이) · 「관점방」(글 읽기 + 나인구 매매 리플레이) (빌드 없음)
+// 시세: 어제까지는 고정 월 파일(tools/build_klines.py), 오늘은 바이낸스에서 바로 받아 붙인다 (2026-12-05)
 // 원본: smoothcrush808-cmd/BTC 의 app.js — 그리기·북마크·와이드는 그대로, 시세는 data/klines/ 월 파일로 바꿨다
 (() => {
 'use strict';
@@ -74,6 +75,8 @@ const IVS = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600 };
 const IV_LABEL = { '1m': '1분', '5m': '5분', '15m': '15분', '1h': '1시간' };
 const WIN = { '1m': 3, '5m': 12, '15m': 40, '1h': 40 }; // 메모리에 둘 달 수 (1분봉은 보이는 달 ±1)
 const KDIR = 'data/klines/';
+// 바이낸스 공개 시세 (다른 주소에서 받는 것을 허용 — Access-Control-Allow-Origin: *)
+const BAPI = 'https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT';
 // 리플레이 비교 화면의 「그 쪽 비중 단서」: 이 낱말이 든 글(진입 20분 전 ~ 종료)을 원문 그대로 보여준다 (04 작업지시 §3)
 // 띄어쓰기는 무시하고 찾는다 ('쎄게 때' = '쎄게때')
 const BIG_WORDS = ['풀배팅', '풀매수', '풀시드', '전재산', '최대로', '쎄게 때', '세게 때', '강하게 때', '과감', '크게 들어', '승부수', '몰빵', '올인'];
@@ -155,11 +158,37 @@ async function fetchJson(url, timeoutMs = 12000) {
 const klines = (() => {
   let index = null;
   const memo = new Map(); // 'iv/YYYY-MM' → Promise<bars> (간격별로 최근 WIN+1 달만)
+  const stat = {};        // 간격별 정적 파일이 있는 달
+  let liveFrom = 0, liveTo = 0; // 정적 파일 뒤 ~ 페이지를 연 시각 (UTC 초) — 바이낸스에서 바로 받는 구간
+  const kym = t => { const d = new Date((t + KST) * 1000); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`; };
 
   async function init() {
     index = await fetchJson(KDIR + 'index.json');
     if (!index || !index.intervals) throw new Error('index.json 형식이 다릅니다');
+    liveFrom = index.end; liveTo = Math.floor(Date.now() / 1000);
+    for (const iv of Object.keys(index.intervals)) {
+      const ms = index.intervals[iv].months;
+      stat[iv] = new Set(ms);
+      if (liveTo - liveFrom < 60) continue;
+      // 정적 끝 ~ 지금 사이의 KST 달을 목록 끝에 붙인다
+      for (let t = liveFrom; ; t += 86400 * 27) {
+        const ym = kym(Math.min(t, liveTo));
+        if (!ms.includes(ym)) ms.push(ym);
+        if (t >= liveTo) break;
+      }
+    }
     return index;
+  }
+  // 바이낸스에서 [a, b) 봉을 바로 (UTC 초)
+  async function live(iv, a, b) {
+    const out = [];
+    for (let s = a; s < b;) {
+      const rows = await fetchJson(`${BAPI}&interval=${iv}&startTime=${s * 1000}&endTime=${b * 1000 - 1}&limit=1000`, 15000);
+      if (!rows.length) break;
+      for (const r of rows) out.push({ time: r[0] / 1000 + KST, open: +r[1], high: +r[2], low: +r[3], close: +r[4] });
+      s = rows[rows.length - 1][0] / 1000 + IVS[iv];
+    }
+    return out;
   }
   const months = iv => (index && index.intervals[iv] && index.intervals[iv].months) || [];
 
@@ -180,10 +209,19 @@ const klines = (() => {
   function load(iv, ym) {
     const k = `${iv}/${ym}`;
     if (memo.has(k)) { const p = memo.get(k); memo.delete(k); memo.set(k, p); return p; }
-    const p = fetch(`${KDIR}${iv}/${ym}.bin?b=${encodeURIComponent(index.built || '')}`).then(async r => {
-      if (!r.ok) throw new Error(`${iv}/${ym}.bin HTTP ${r.status}`);
-      return parse(await r.arrayBuffer());
-    });
+    const p = (async () => {
+      let bars = [];
+      if (stat[iv] && stat[iv].has(ym)) {
+        const r = await fetch(`${KDIR}${iv}/${ym}.bin?b=${encodeURIComponent(index.built || '')}`);
+        if (!r.ok) throw new Error(`${iv}/${ym}.bin HTTP ${r.status}`);
+        bars = parse(await r.arrayBuffer());
+      }
+      // 그 달 중 정적 파일 뒤(오늘)는 바이낸스에서
+      const m0 = monthStart(ym) - KST, m1 = monthStart(nextYm(ym)) - KST;
+      const a = Math.max(liveFrom, m0), b = Math.min(liveTo, m1);
+      if (b > a) bars = bars.concat(await live(iv, a, b));
+      return bars;
+    })();
     memo.set(k, p);
     p.catch(() => memo.delete(k));
     const same = [...memo.keys()].filter(x => x.startsWith(iv + '/'));
@@ -195,11 +233,12 @@ const klines = (() => {
     init, months, load,
     ready: () => !!index,
     startMs: () => (index ? index.start * 1000 : Date.UTC(2021, 11, 31, 15)),
-    endMs: () => (index ? index.end * 1000 - 60000 : Date.UTC(2024, 11, 6, 14, 59)),
+    endMs: () => (index ? Math.max(index.end, liveTo) * 1000 - 60000 : Date.now()),
   };
 })();
 const ymOf = chartT => { const d = new Date(chartT * 1000); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`; };
 const monthStart = ym => Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1) / 1000; // 차트 시각(KST로 민 값)
+const nextYm = ym => { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return m === 12 ? `${y + 1}-01` : `${y}-${pad(m + 1)}`; };
 const clampMs = ms => Math.min(klines.endMs(), Math.max(klines.startMs(), ms));
 async function loadMonths(iv, list) {
   const arrs = await Promise.all(list.map(m => klines.load(iv, m)));
@@ -271,6 +310,12 @@ const sec = () => IVS[S.iv];
 // 리플레이 상태 (블라인드면 now까지 닫힌 봉만 그린다) — 아래 리플레이 절에서 쓴다
 const R = { trade: null, now: 0, step: 0, shownT: -Infinity, blind: true, timer: 0, draft: null, pick: false };
 const blindOn = () => !!(R.trade && R.blind);
+// 화면 탭: 'my' = 차트(1초 리플레이) · 'nine' = 관점방(글·장부·나인구 매매 리플레이)
+let MODE = 'my';
+// 1초 리플레이 상태 — 고른 봉부터 바이낸스 1초봉으로 봉을 다시 쌓는다 (아래 1초 리플레이 절)
+// base = 1초봉 첫 초(고른 봉의 시 정각, UTC) · p = 지금까지 쌓은 초 수 · n = 받아 둔 초 수 · O~B = 초마다 시고저종·거래량·시장가 매수
+const Q = { on: false, picking: false, gen: 0, t0: 0, base: 0, p: 0, n: 0, end: false, play: false, speed: 15, acc: 0, guesses: [],
+  O: [], H: [], L: [], C: [], V: [], B: [] };
 
 // 실제로 그리는 봉 수: 블라인드면 now 전에 닫힌 봉까지
 let shownLen = 0, shownSrc = null;
@@ -313,6 +358,7 @@ function setEdges() {
   const all = klines.months(S.iv);
   S.noMoreLeft = !S.ms.length || S.ms[0] === all[0];
   S.atLatest = !S.ms.length || S.ms[S.ms.length - 1] === all[all.length - 1];
+  if (Q.on) S.atLatest = true; // 1초 리플레이 중엔 오른쪽 달을 붙이지 않는다
 }
 
 // 데이터를 바꾸되 보던 자리를 유지한다 (shift = 왼쪽에 새로 붙은 봉 수)
@@ -328,6 +374,7 @@ function applyBars(newBars, shift = 0) {
 }
 
 function saveCache() {
+  if (Q.on) return; // 1초 리플레이 중 봉은 캐시에 넣지 않는다 (앞날이 빠진 봉)
   cache[S.iv] = { bars: S.bars, ms: S.ms };
 }
 
@@ -375,8 +422,8 @@ async function loadLeft() {
     const got = await klines.load(iv, ym);
     if (gen !== S.gen || iv !== S.iv) return;
     let ms = [ym, ...S.ms], bars = got.concat(S.bars);
-    // 너무 많으면 오른쪽 달을 덜어 낸다 (왼쪽 번호는 그대로)
-    while (ms.length > WIN[iv]) {
+    // 너무 많으면 오른쪽 달을 덜어 낸다 (왼쪽 번호는 그대로) — 1초 리플레이 중엔 덜지 않는다(오른쪽 끝이 지금 쌓는 봉)
+    while (!Q.on && ms.length > WIN[iv]) {
       const cut = monthStart(ms.pop());
       bars = bars.slice(0, lowerBound(bars, cut));
     }
@@ -432,6 +479,7 @@ ts.subscribeVisibleLogicalRangeChange(() => {
 
 // 특정 시각(실제 ms)으로 이동. pos = 그 봉을 화면 폭의 어디에 둘지 (0.5 = 가운데)
 async function jumpTo(ms, { mark = true, width: w = null, pos = 0.5 } = {}) {
+  if (Q.on) { toast('1초 리플레이 중에는 다른 시각으로 갈 수 없습니다 — ✕로 끝내고 이동하세요', { ms: 3000 }); return; }
   if (!klines.months(S.iv).length) { noData(); return; }
   ms = clampMs(ms);
   const s = sec();
@@ -522,6 +570,11 @@ const barX = utc => timeToX(Math.floor((utc + KST) / sec()) * sec());
 // centerMs를 주면 그 시각으로 (북마크), 아니면 지금 보던 시각을 유지
 function switchInterval(iv, { centerMs = null, width = null } = {}) {
   if (iv === S.iv || !IVS[iv]) return;
+  if (Q.on) { // 1초 리플레이 중: 같은 자리에서 간격만 바꾼다 (북마크 이동은 막음)
+    if (centerMs != null) toast('1초 리플레이 중에는 다른 시각으로 갈 수 없습니다 — ✕로 끝내고 이동하세요', { ms: 3000 });
+    else q.setIv(iv);
+    return;
+  }
   const r = curRange();
   const wasLatest = S.atLatest && r && r.to >= shownLen - 3;
   const centerT = r && S.bars.length ? logicalToTime((r.from + r.to) / 2) : null;
@@ -565,9 +618,11 @@ function updateLegend() {
   if (!bar) { ui.legend.innerHTML = S.busy ? '<span class="busy">불러오는 중…</span>' : ''; return; }
   const chg = (bar.close - bar.open) / bar.open * 100;
   const cls = bar.close >= bar.open ? 'u' : 'd';
+  // 1초 리플레이로 쌓은 봉: 거래량(BTC) · 그 봉의 시장가 매수 비율
+  const vol = bar.v == null ? '' : `<span>V <b>${bar.v.toFixed(1)}</b></span><span>매수 <b class="${bar.v > 0 && bar.b / bar.v >= 0.5 ? 'u' : 'd'}">${bar.v > 0 ? Math.round(bar.b / bar.v * 100) + '%' : '—'}</b></span>`;
   if (isPhone()) { // 폰: 한 줄 (시각 · 종가 · 변화율)
     ui.legend.innerHTML = `<span class="t">${fmtChartTime(bar.time)}</span><b class="${cls}">${fmtPrice(bar.close)}</b>` +
-      `<span class="${cls}">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</span>` + (S.busy ? '<span class="busy">…</span>' : '');
+      `<span class="${cls}">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</span>` + vol + (S.busy ? '<span class="busy">…</span>' : '');
     return;
   }
   ui.legend.innerHTML =
@@ -576,7 +631,7 @@ function updateLegend() {
     `<span>H <b class="${cls}">${fmtPrice(bar.high)}</b></span>` +
     `<span>L <b class="${cls}">${fmtPrice(bar.low)}</b></span>` +
     `<span>C <b class="${cls}">${fmtPrice(bar.close)}</b></span>` +
-    `<span class="${cls}">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</span>` +
+    `<span class="${cls}">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</span>` + vol +
     (S.busy ? '<span class="busy">불러오는 중…</span>' : '');
 }
 
@@ -981,6 +1036,24 @@ const marks = (() => {
     });
   }
 
+  // 차트 탭: 1초 리플레이 시작선 · 내 판정 (관점방 표시는 그리지 않는다)
+  function drawQ(ctx, w, h) {
+    if (!Q.t0) return;
+    const x = timeToX(Math.floor((Q.t0 + KST) / sec()) * sec());
+    if (x != null && x >= -2 && x <= w + 2) {
+      vline(ctx, x, h, Q.on ? C.now : 'rgba(247,147,26,0.45)', [6, 4]);
+      tag(ctx, Math.min(x + 3, w - 80 * k), 6, '1초 시작', C.now, C.bg);
+    }
+    for (const g of Q.guesses) {
+      const gx = timeToX(Math.floor((g.t + KST) / sec()) * sec()), gy = series.priceToCoordinate(g.price);
+      if (gx == null || gy == null || gx < -20 || gx > w + 20) continue;
+      const col = g.k === '돌파' ? C.risk0 : C.down;
+      ctx.save(); ctx.fillStyle = col; ctx.strokeStyle = C.bg; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(gx, gy, 5 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+      tag(ctx, gx + 8 * k, gy - LH() / 2, g.k, 'rgba(10,14,20,0.85)', col);
+    }
+  }
+
   function draw(ctx, w, h) {
     setScale();
     hits = [];
@@ -988,6 +1061,7 @@ const marks = (() => {
     // 왼쪽 위 시세 표시(범례) 자리도 글씨가 피한다
     const lg = ui.legend; if (lg.offsetWidth) placed.push({ x: lg.offsetLeft - 2, y: lg.offsetTop - 2, w: lg.offsetWidth + 4, h: lg.offsetHeight + 4 });
     lastH = h; lastW = w;
+    if (MODE === 'my') { postHits = []; drawQ(ctx, w, h); return; }
     // 고른 글의 시각
     if (panel.selT() != null) { const x = barX(panel.selT()); if (x != null && x >= 0 && x <= w) vline(ctx, x, h, 'rgba(51,212,255,0.55)', [3, 4]); }
     const r = ts.getVisibleLogicalRange();
@@ -1042,7 +1116,7 @@ const marks = (() => {
     // 보이는 구간의 스탑 계단이 화면 밖으로 나가지 않게 가격축 범위에 넣는다
     // 단, 캔들 범위에서 15% 넘게 떨어진 스탑(장부 이상값일 가능성)은 넣지 않는다 — 캔들이 화면 밖으로 밀려나지 않게
     autoscaleInfo: (from, to) => {
-      if (!vault.trades.length || !S.bars.length || !shownLen) return null;
+      if (MODE === 'my' || !vault.trades.length || !S.bars.length || !shownLen) return null;
       const lo = logicalToTime(Math.floor(from)) - KST, hi = logicalToTime(Math.ceil(to)) - KST;
       let cmin = Infinity, cmax = -Infinity;
       for (let i = Math.max(0, Math.floor(from)), e = Math.min(shownLen - 1, Math.ceil(to)); i <= e; i++) {
@@ -1498,7 +1572,7 @@ $('hintEditText').addEventListener('click', () => {
   const d = drawings.get(drawings.getSel());
   if (d && d.type === 'text') openTextModal({ mode: 'edit', id: d.id }, d.text);
 });
-$('hintCancel').addEventListener('click', () => { R.pick = false; select(null); setTool(null); });
+$('hintCancel').addEventListener('click', () => { R.pick = false; Q.picking = false; select(null); setTool(null); });
 $('hintDelete').addEventListener('click', () => { const id = drawings.getSel(); select(null); if (id) drawings.remove(id); });
 
 function pointAt(x, y) {
@@ -1579,6 +1653,7 @@ chartEl.addEventListener('pointerup', endTap, true);
 chartEl.addEventListener('pointercancel', endTap, true);
 
 function onTap(x, y) {
+  if (Q.picking) { const pt = pointAt(x, y); if (pt) q.start(pt.t / 1000); return; } // 1초 리플레이: 시작할 봉
   if (R.pick) { replay.pickAt(y); return; } // 리플레이: 내 스탑 자리 찍기
   if (!tool) {
     // 도구 없이 탭: 그림을 고르면 수정 모드, 매매 마커면 원문 카드, 빈 곳이면 해제
@@ -2999,7 +3074,7 @@ document.querySelectorAll('#gotoModal [data-date]').forEach(b => b.addEventListe
 // 최신으로 = 2024-12-06 마지막 봉 (리플레이 중이면 「여기까지」)
 $('latestBtn').addEventListener('click', () => {
   S.jumpT = null;
-  if (blindOn()) { ts.scrollToRealTime(); refreshAll(); }
+  if (blindOn() || Q.on) { ts.scrollToRealTime(); refreshAll(); }
   else if (S.atLatest) { ts.scrollToRealTime(); refreshAll(); }
   else loadLatest();
 });
@@ -3079,11 +3154,16 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     const open = document.querySelector('.backdrop.show');
     if (open) closeModal(open);
-    else { R.pick = false; select(null); setTool(null); }
+    else { R.pick = false; Q.picking = false; select(null); setTool(null); }
     return;
   }
   if ((e.key === 'Delete' || e.key === 'Backspace') && drawings.getSel()) { $('hintDelete').click(); return; }
   if (document.querySelector('.backdrop.show')) return;
+  // 1초 리플레이: Space 재생/멈춤 · → 지금 봉 마감까지
+  if (Q.on) {
+    if (e.key === ' ') { e.preventDefault(); q.toggle(); return; }
+    if (e.key === 'ArrowRight') { e.preventDefault(); q.nextBar(); return; }
+  }
   // 리플레이: → 1봉 · Shift+→ 다음 사건 · Space 자동재생
   if (R.trade) {
     if (R.mode === 'watch' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { // →/← 1봉, Shift면 사건 단위
@@ -3099,9 +3179,10 @@ document.addEventListener('keydown', e => {
   if (map[k]) setTool(tool === map[k] ? null : map[k]);
   else if (k === 'g') $('gotoBtn').click();
   else if (k === 'l') $('latestBtn').click();
-  else if (k === 'p') $('replayBtn').click();
-  else if (k === 'o') $('sideBtn').click();
-  else if (k === 'm') marks.toggle();
+  else if (k === 'p' && MODE === 'nine') $('replayBtn').click();
+  else if (k === 'o' && MODE === 'nine') $('sideBtn').click();
+  else if (k === 'm' && MODE === 'nine') marks.toggle();
+  else if (k === 's' && MODE === 'my') $('secBtn').click();
   else if (k === 'n' && R.trade) replay.next();
   else if (k === '1') switchInterval('1m');
   else if (k === '2') switchInterval('5m');
@@ -3119,6 +3200,207 @@ $('wideBtn')?.addEventListener('click', () => {
 });
 window.addEventListener('resize', () => { wide.apply(wantWide); applyPhone(); });
 
+// ───────────────────────── 1초 리플레이 (차트 탭) — 고른 봉부터 바이낸스 1초봉으로 봉을 다시 쌓는다
+// 1초봉은 저장소에 두지 않고 그때그때 받는다(3시간씩, 다 써 가면 다음 3시간). 정적 시세는 고른 봉 앞까지만 두고
+// 그 뒤 봉은 1초봉으로 새로 만든다 → 앞날이 보이지 않는다. ✕로 끝내면 정적 시세로 돌아가 그 뒤 실제 흐름이 보인다.
+const q = (() => {
+  const CHUNK = 3 * 3600;
+  const wrap = document.querySelector('.chart-wrap');
+  let raf = 0, lastTs = 0, loading = null;
+
+  // [a, b) UTC 초의 1초봉 — 1000개씩 4개 동시에
+  async function fetchRange(a, b) {
+    const parts = [];
+    for (let s = a; s < b; s += 1000) parts.push([s, Math.min(b, s + 1000)]);
+    const out = [];
+    for (let i = 0; i < parts.length; i += 4) {
+      const got = await Promise.all(parts.slice(i, i + 4).map(([s, e]) =>
+        fetchJson(`${BAPI}&interval=1s&startTime=${s * 1000}&endTime=${e * 1000 - 1}&limit=1000`, 15000)));
+      for (const rows of got) for (const r of rows) out.push(r);
+    }
+    return out;
+  }
+  // 다음 묶음을 받아 이어 붙인다 (빈 초는 앞 종가 · 거래량 0으로 채움)
+  function more() {
+    if (loading || Q.end) return loading;
+    const a = Q.base + Q.n, now = Math.floor(Date.now() / 1000) - 2, b = Math.min(a + CHUNK, now), gen = Q.gen;
+    if (b <= a) { Q.end = true; return null; }
+    loading = fetchRange(a, b).then(rows => {
+      if (gen !== Q.gen) return;
+      const by = new Map(rows.map(r => [Math.floor(r[0] / 1000), r]));
+      let pc = Q.n ? Q.C[Q.n - 1] : rows.length ? +rows[0][1] : 0;
+      for (let t = a; t < b; t++) {
+        const r = by.get(t);
+        if (r) { Q.O.push(+r[1]); Q.H.push(+r[2]); Q.L.push(+r[3]); Q.C.push(+r[4]); Q.V.push(+r[5]); Q.B.push(+r[9]); pc = +r[4]; }
+        else { Q.O.push(pc); Q.H.push(pc); Q.L.push(pc); Q.C.push(pc); Q.V.push(0); Q.B.push(0); }
+      }
+      Q.n += b - a;
+      if (b >= now) Q.end = true;
+    }).finally(() => { loading = null; });
+    return loading;
+  }
+  // i번째 초를 지금 간격의 봉에 더한다
+  function addSec(i) {
+    const s = sec(), bt = Math.floor((Q.base + i + KST) / s) * s, b = S.bars[S.bars.length - 1];
+    if (b && b.time === bt) { if (Q.H[i] > b.high) b.high = Q.H[i]; if (Q.L[i] < b.low) b.low = Q.L[i]; b.close = Q.C[i]; b.v += Q.V[i]; b.b += Q.B[i]; }
+    else S.bars.push({ time: bt, open: Q.O[i], high: Q.H[i], low: Q.L[i], close: Q.C[i], v: Q.V[i], b: Q.B[i] });
+  }
+  const plain = b => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close });
+  // 고른 봉 앞까지의 정적 봉 (그 달 + 앞 달)
+  async function staticUpTo(iv) {
+    const s = IVS[iv], cut = Math.floor((Q.t0 + KST) / s) * s, all = klines.months(iv);
+    let i = all.indexOf(ymOf(cut)); if (i < 0) i = all.length - 1;
+    const want = all.slice(Math.max(0, i - 1), i + 1);
+    const bars = await loadMonths(iv, want);
+    return { ms: want, bars: bars.slice(0, lowerBound(bars, cut)), cut };
+  }
+  function rebuild(st) {
+    S.bars = st.bars; S.ms = st.ms;
+    for (let i = st.cut - KST - Q.base; i < Q.p; i++) addSec(i);
+    setEdges(); pushSeries(true);
+    const r = curRange(), w = r ? Math.max(60, r.to - r.from) : 120, n = S.bars.length;
+    setRange({ from: n - w * 0.7, to: n + w * 0.3 });
+    refreshAll(); updateLegend(); info();
+  }
+  function fmtSec(t) {
+    const d = new Date((t + KST) * 1000);
+    return `${pad(d.getUTCMonth() + 1)}.${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+  }
+  function info() {
+    $('qClock').textContent = fmtSec(Q.base + Q.p);
+    $('qInfo').textContent = `${fmtSec(Q.t0).slice(0, 11)}부터 · 판정 ${Q.guesses.length}`;
+  }
+
+  function pick() {
+    if (MODE !== 'my') return;
+    if (Q.on) { toast('1초 리플레이 중입니다 — ✕로 끝내고 새로 고르세요', { ms: 2500 }); return; }
+    setTool(null); select(null);
+    Q.picking = true;
+    showHint('1초 리플레이 — 시작할 봉을 누르세요 (그 봉부터 가려지고 1초씩 다시 쌓입니다)');
+  }
+  async function start(tSec) {
+    Q.picking = false; showHint(null);
+    if (MODE !== 'my') return;
+    const now = Math.floor(Date.now() / 1000);
+    const t0 = Math.floor(Math.max(klines.startMs() / 1000, tSec) / 60) * 60;
+    if (t0 > now - 600) { toast('너무 최근입니다 — 10분 넘게 지난 봉을 고르세요', { error: true }); return; }
+    setPlay(false);
+    Object.assign(Q, { gen: Q.gen + 1, t0, base: Math.floor(t0 / 3600) * 3600, n: 0, end: false, acc: 0, guesses: [], O: [], H: [], L: [], C: [], V: [], B: [] });
+    Q.p = t0 - Q.base;
+    const gen = Q.gen;
+    setBusy(true); toast('1초봉 받는 중…', { ms: 30000 });
+    try {
+      await more();
+      if (gen !== Q.gen) return;
+      if (Q.n <= Q.p) throw new Error('그 시각의 1초봉이 없습니다');
+      const st = await staticUpTo(S.iv);
+      if (gen !== Q.gen) return;
+      Q.on = true; S.gen++; S.loadingLeft = S.loadingRight = false;
+      $('qbar').hidden = false; wrap.classList.add('replaying');
+      rebuild(st);
+      toast(`${fmtSec(t0).slice(0, 11)}부터 1초씩 — ▶ 재생`, { ms: 2500 });
+    } catch (e) {
+      if (gen === Q.gen) { Q.t0 = 0; refreshAll(); toast('1초봉을 받지 못했습니다', { error: true, detail: e.message, retry: () => start(tSec) }); }
+    } finally { setBusy(false); }
+  }
+  // n초 쌓기 — 오른쪽 끝을 보고 있으면 화면도 따라간다
+  function step(n) {
+    if (!Q.on) return;
+    n = Math.min(n, Q.n - Q.p);
+    if (n <= 0) {
+      if (Q.end) { setPlay(false); toast('지금 시각까지 다 봤습니다 — ✕로 끝내면 전체가 보입니다', { ms: 4000 }); }
+      else more();
+      return;
+    }
+    const r = ts.getVisibleLogicalRange(), len0 = S.bars.length, follow = r && r.to >= len0 - 2;
+    for (let j = 0; j < n; j++) addSec(Q.p++);
+    for (let i = Math.max(0, len0 - 1); i < S.bars.length; i++) series.update(plain(S.bars[i]));
+    shownLen = S.bars.length; shownSrc = S.bars;
+    const added = S.bars.length - len0;
+    if (follow && added > 0) ts.setVisibleLogicalRange({ from: r.from + added, to: r.to + added });
+    if (Q.n - Q.p < 1800) more();
+    updateLegend(); info();
+    if (added) refreshAll();
+  }
+  function nextBar() {
+    if (!Q.on) return;
+    setPlay(false);
+    const t = Q.base + Q.p, s = sec();
+    step(Math.floor((t + KST) / s) * s + s - KST - t);
+  }
+  function loop(now) {
+    raf = 0;
+    if (!Q.play) return;
+    const dt = Math.min((now - lastTs) / 1000, 1); lastTs = now;
+    Q.acc += dt * Q.speed;
+    const n = Math.floor(Q.acc);
+    if (n > 0) { Q.acc -= n; step(n); }
+    if (Q.play) raf = requestAnimationFrame(loop);
+  }
+  function setPlay(v) {
+    Q.play = !!v && Q.on; Q.acc = 0;
+    const b = $('qPlay'); b.textContent = Q.play ? '⏸ 멈춤' : '▶ 재생'; b.classList.toggle('on', Q.play);
+    if (Q.play && !raf) { lastTs = performance.now(); raf = requestAnimationFrame(loop); }
+  }
+  function guess(kind) {
+    if (!Q.on || !Q.p) return;
+    Q.guesses.push({ k: kind, t: Q.base + Q.p - 1, price: Q.C[Q.p - 1] });
+    info(); refreshAll();
+  }
+  async function setIv(iv) {
+    const was = Q.play; setPlay(false);
+    S.iv = iv;
+    store.set(PREF_KEY, { ...store.get(PREF_KEY, {}), iv });
+    document.querySelectorAll('#ivSeg button').forEach(b => b.classList.toggle('on', b.dataset.iv === iv));
+    const gen = ++S.gen;
+    setBusy(true);
+    try {
+      const st = await staticUpTo(iv);
+      if (gen !== S.gen || !Q.on || S.iv !== iv) return;
+      rebuild(st); setPlay(was);
+    } catch (e) { toast('시세를 읽지 못했습니다', { error: true, detail: e.message }); }
+    finally { setBusy(false); }
+  }
+  // 끝내기: 정적 시세로 돌아가 그 뒤 실제 흐름을 본다 (시작선 · 판정은 다음 1초 리플레이 전까지 남는다)
+  function end() {
+    Q.picking = false;
+    if (!Q.on) { showHint(null); return; }
+    setPlay(false);
+    const at = (Q.base + Q.p) * 1000;
+    Q.on = false; Q.gen++;
+    $('qbar').hidden = true; wrap.classList.remove('replaying');
+    S.bars = []; S.ms = []; shownLen = 0; delete cache[S.iv];
+    jumpTo(at, { mark: false, pos: 0.5 });
+    if (Q.guesses.length) toast(`판정 ${Q.guesses.length}개 — 그 뒤 실제 흐름과 비교해 보세요`, { ms: 3000 });
+  }
+
+  $('secBtn').addEventListener('click', pick);
+  $('qPlay').addEventListener('click', () => setPlay(!Q.play));
+  $('qBar').addEventListener('click', nextBar);
+  $('qUp').addEventListener('click', () => guess('돌파'));
+  $('qNo').addEventListener('click', () => guess('실패'));
+  $('qEnd').addEventListener('click', end);
+  $('qSpeed').addEventListener('change', e => { Q.speed = +e.target.value || 15; store.set(PREF_KEY, { ...store.get(PREF_KEY, {}), qSpeed: Q.speed }); });
+  return { pick, start, end, setIv, nextBar, toggle: () => setPlay(!Q.play) };
+})();
+
+// ───────────────────────── 탭: 차트(1초 리플레이) · 관점방(글·장부·나인구 매매 리플레이)
+function setMode(m) {
+  m = m === 'nine' ? 'nine' : 'my';
+  if (m === 'nine') q.end();
+  if (m === 'my' && R.trade) replay.end();
+  MODE = m;
+  const html = document.documentElement;
+  html.classList.toggle('m-my', m === 'my');
+  html.classList.toggle('m-nine', m === 'nine');
+  document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  appEl.classList.toggle('noside', m === 'my' || store.get(PREF_KEY, {}).side === false);
+  document.title = m === 'my' ? '99 리플레이' : '관점방 리플레이';
+  store.set(PREF_KEY, { ...store.get(PREF_KEY, {}), mode: m });
+  applyPhone(); refreshAll(); updateLegend();
+}
+document.querySelectorAll('#modeSeg button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
 // ───────────────────────── 시작
 const prefs = store.get(PREF_KEY, {});
 wantWide = !!prefs.wide;
@@ -3127,7 +3409,9 @@ S.iv = IVS[prefs.iv] ? prefs.iv : '5m';
 document.querySelectorAll('#ivSeg button').forEach(b => b.classList.toggle('on', b.dataset.iv === S.iv));
 if (prefs.side === false) setSide(false);
 $('markBtn').classList.toggle('on', marks.isOn());
-applyPhone();
+Q.speed = [1, 5, 15, 60, 300].includes(prefs.qSpeed) ? prefs.qSpeed : 15;
+$('qSpeed').value = String(Q.speed);
+setMode(prefs.mode);
 updateLegend();
 klines.init()
   .then(() => loadLatest())
@@ -3135,5 +3419,5 @@ klines.init()
 initVault();
 
 // 디버그·테스트용
-window.__replay = { S, R, vault, stopSegs, tradeBasics, chart, series, drawings, bookmarks, answers, replay, panel, jumpTo, switchInterval, wide, klines };
+window.__replay = { S, R, Q, q, vault, stopSegs, tradeBasics, chart, series, drawings, bookmarks, answers, replay, panel, jumpTo, switchInterval, wide, klines, setMode };
 })();

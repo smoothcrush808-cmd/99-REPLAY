@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-180.png?v=3">
 <link rel="icon" type="image/png" href="icon-192.png?v=3">
 <link rel="manifest" href="manifest.webmanifest">
-<title>관점방 리플레이</title>
+<title>99 리플레이</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -366,6 +366,31 @@
   .rb-btns .end { margin-left:auto; }
   .chart-wrap.replaying .hint { bottom:auto; top:36px; }
 
+  /* 탭 (차트 · 관점방) — 차트 탭에선 관점방 것들을 숨긴다 */
+  .seg.tabs button { font-family:var(--body); }
+  .seg.tabs button.on { background:var(--bg3); color:var(--text); }
+  html.m-my #replayBtn, html.m-my #sideBtn, html.m-my #markBtn, html.m-my .side, html.m-my #sizeBox, html.m-my #rbar { display:none !important; }
+  html.m-nine #secBtn, html.m-nine #qbar { display:none !important; }
+  /* 1초 리플레이 막대 */
+  .qbar .q-clock { margin-left:auto; font-family:var(--mono); font-size:15px; font-weight:600; color:var(--text); font-variant-numeric:tabular-nums; }
+  .qbar #qPlay { min-width:86px; }
+  .qbar .q-up { border-color:var(--k-view); color:var(--k-view); }
+  .qbar .q-no { border-color:var(--down); color:var(--down); }
+  @media (max-width: 720px) {
+    /* 폰 세로는 한 칸 — 위의 .app.noside(60px 1fr 0)가 덮지 않게 (차트 탭은 늘 noside) */
+    html:not(.wide) .app.noside { grid-template-columns: minmax(0, 1fr); }
+    html.wide .app.noside { grid-template-columns: 46px minmax(0, 1fr) 0; }
+    /* 폰: 머리줄이 좁다 — 탭은 「다른 탭」 버튼 하나만 (누르면 넘어감) */
+    .seg.tabs button { padding:6px 7px; }
+    .seg.tabs button.on { display:none; }
+    .seg.tabs button + button { border-left:0; }
+  }
+  @media (max-width: 400px) {
+    .brand { display:none; } /* 탭 버튼 자리 — 봉 간격 버튼이 잘리지 않게 */
+    .qbar { left:4px; right:4px; bottom:4px; padding:6px 8px; }
+    .qbar .rb-btns .btn { padding:6px 8px; }
+  }
+
   /* 팝업 (추가분) */
   .panel.wide { max-width:620px; }
   .tlist { list-style:none; display:flex; flex-direction:column; gap:6px; margin-top:8px; }
@@ -584,7 +609,7 @@
       <div class="logo">BTC<span>/USDT</span></div>
       <div class="venue">BINANCE SPOT · KST</div>
     </div>
-    <div class="live fixed" id="fixedLabel"><b>관점방 리플레이</b>&nbsp;· 2022-01 ~ 2024-12-06</div>
+    <div class="seg tabs" id="modeSeg" title="차트(1초 리플레이) · 관점방(글·장부·나인구 매매 리플레이)"><button data-mode="my">차트</button><button data-mode="nine"><span class="l">관점방</span><span class="s">관점</span></button></div>
     <div class="spacer"></div>
     <div class="seg" id="ivSeg">
       <button data-iv="1m"><span class="l">1분</span><span class="s">1m</span></button>
@@ -596,6 +621,8 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/></svg><span class="lbl">날짜</span></button>
     <button class="btn" id="latestBtn" title="최신으로 (L)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 6 12 12 6 18"/><polyline points="12 6 18 12 12 18"/></svg><span class="lbl">최신</span></button>
+    <button class="btn accent" id="secBtn" title="1초 리플레이 — 시작할 봉을 고르면 그 봉부터 1초씩 다시 쌓인다 (S)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><polyline points="12 9 12 13 15 15"/><line x1="10" y1="2" x2="14" y2="2"/></svg><span class="lbl">1초</span></button>
     <button class="btn" id="replayBtn" title="매매 목록 · 리플레이 (P)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg><span class="lbl">리플레이</span></button>
     <button class="btn on" id="sideBtn" title="관점 패널 켜기/끄기 (O)">
@@ -659,6 +686,20 @@
         <button class="btn" id="rbBlind" title="블라인드 켜기/끄기 — 끄면 전체 보기(공부용)">블라인드</button>
         <button class="btn" id="rbNextTrade" title="다음 매매로">⏭<span class="lbl2">&nbsp;다음 매매</span></button>
         <button class="btn end" id="rbEnd" title="리플레이 끝내기">✕</button>
+      </div>
+    </div>
+    <!-- 1초 리플레이 막대 (차트 탭) -->
+    <div class="rbar qbar" id="qbar" hidden>
+      <div class="rb-top"><b>1초 리플레이</b><span class="info" id="qInfo"></span><span class="q-clock" id="qClock"></span></div>
+      <div class="rb-btns">
+        <button class="btn" id="qPlay" title="재생 / 멈춤 (Space)">▶ 재생</button>
+        <button class="btn" id="qBar" title="지금 봉 마감까지 (→)"><b>+1</b>&nbsp;봉</button>
+        <select id="qSpeed" title="속도 — 15×면 5분봉 하나가 20초">
+          <option value="1">1×</option><option value="5">5×</option><option value="15" selected>15×</option><option value="60">60×</option><option value="300">300×</option>
+        </select>
+        <button class="btn q-up" id="qUp" title="지금 보이는 대로 — 돌파">돌파</button>
+        <button class="btn q-no" id="qNo" title="지금 보이는 대로 — 돌파 실패">실패</button>
+        <button class="btn end" id="qEnd" title="끝내기 — 정적 시세로 돌아가 그 뒤 실제 흐름이 보인다">✕</button>
       </div>
     </div>
   </main>
@@ -726,7 +767,7 @@
 
     <h3 style="margin-top:20px">날짜 이동</h3>
     <p class="sub">한국시간(KST) 기준. 그 시각 봉을 화면 가운데에 놓고 세로 점선으로 표시합니다.</p>
-    <input type="datetime-local" id="gotoInput" min="2022-01-01T00:00" max="2024-12-06T23:59" step="60">
+    <input type="datetime-local" id="gotoInput" min="2022-01-01T00:00" step="60">
     <div class="label">빠른 이동</div>
     <div class="quick">
       <button class="btn" data-date="2024-09-29T00:00">관점방 시작</button>
@@ -875,6 +916,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.1.0/dist/lightweight-charts.standalone.production.js"></script>
 <!-- 고칠 때마다 v를 올린다: 배포 직후 브라우저가 옛 app.js를 쓰지 않도록 -->
-<script src="app.js?v=24"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>
