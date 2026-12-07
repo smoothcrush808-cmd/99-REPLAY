@@ -3427,10 +3427,19 @@ if (prefs.side === false) setSide(false);
 $('markBtn').classList.toggle('on', marks.isOn());
 Q.speed = [1, 5, 15, 60, 300].includes(prefs.qSpeed) ? prefs.qSpeed : 15;
 $('qSpeed').value = String(Q.speed);
-setMode(prefs.mode);
+// 연습 문제 링크: ?q=YYYYMMDDHHmm(KST) — 그 분에서 멈춘 1초 리플레이로 바로 연다 (미래 봉을 먼저 보지 않게)
+const qParam = (() => {
+  const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(new URLSearchParams(location.search).get('q') || '');
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 1000 - KST : null;
+})();
+if (qParam) {
+  S.iv = '1m';
+  document.querySelectorAll('#ivSeg button').forEach(b => b.classList.toggle('on', b.dataset.iv === S.iv));
+}
+setMode(qParam ? 'my' : prefs.mode);
 updateLegend();
 klines.init()
-  .then(() => loadLatest())
+  .then(() => qParam ? q.start(qParam) : loadLatest())
   .catch(e => toast('시세 목록(data/klines/index.json)을 읽지 못했습니다 — tools/build_klines.py 로 만들어 주세요', { error: true, detail: e.message, ms: 10000 }));
 initVault();
 
