@@ -148,6 +148,11 @@
   .swatches[hidden] { display:none; }
   .sw { width:24px; height:24px; border-radius:50%; border:2px solid rgba(255,255,255,0.15); flex:none; }
   .sw.on { border-color:var(--text); box-shadow:0 0 0 2px var(--bg2), 0 0 0 4px var(--text); }
+  .swatches { align-items:center; flex-wrap:wrap; justify-content:center; row-gap:8px; }
+  .sz-sep { width:1px; height:20px; background:var(--border2); margin:0 2px; flex:none; }
+  .szb { width:30px; height:24px; border:1px solid var(--border2) !important; border-radius:6px !important; padding:0 !important; display:flex; align-items:center; justify-content:center; flex:none; background:var(--bg); }
+  .szb i { display:block; background:var(--text); }
+  .szb.on { border-color:var(--text) !important; background:var(--bg3); }
   .hint.erase { border-color:var(--down); }
   .hint button { color:var(--text-dim); font-size:12px; border:1px solid var(--border2); border-radius:12px; padding:2px 9px; }
   .hint button.del { color:var(--down); border-color:var(--down-dim); }
@@ -962,6 +967,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.1.0/dist/lightweight-charts.standalone.production.js"></script>
 <!-- 고칠 때마다 v를 올린다: 배포 직후 브라우저가 옛 app.js를 쓰지 않도록 -->
-<script src="app.js?v=31"></script>
+<script src="app.js?v=33"></script>
 </body>
 </html>

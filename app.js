@@ -1198,6 +1198,12 @@ function labelTextColor(hex) {
 const toolColors = { ...DEFAULT_COLOR };
 for (const [k, v] of Object.entries(store.get(PREF_KEY, {}).colors || {})) if (k in toolColors && isHex(v)) toolColors[k] = v;
 function saveToolColors() { store.set(PREF_KEY, { ...store.get(PREF_KEY, {}), colors: toolColors }); }
+// 굵기 3단계 (그림의 w: 1 얇게 · 2 중간 = 예전 굵기 · 3 두껍게) — 도구별 마지막에 쓴 굵기를 기억
+const LINE_W = { 1: 1, 2: 1.5, 3: 3 }, DOT_R = { 1: 3, 2: 4.5, 3: 7 }, RAY_R = { 1: 2.5, 2: 3, 3: 4.5 };
+const SIZE_TYPES = ['hline', 'vline', 'ray', 'dot', 'box'];
+const toolSizes = { hline: 2, vline: 2, ray: 2, dot: 2, box: 2, ...(store.get(PREF_KEY, {}).sizes || {}) };
+const sizeOf = d => ([1, 2, 3].includes(d.w) ? d.w : 2);
+function saveToolSizes() { store.set(PREF_KEY, { ...store.get(PREF_KEY, {}), sizes: toolSizes }); }
 
 // ───────────────────────── 그림 (시각·가격으로 저장 → 확대·스크롤·간격 변경에도 따라온다)
 // 저장 형식: { id, type: 'hline'|'vline'|'ray'|'dot'|'box'|'text', p?, t?, p2?, t2?, c?, text? }  (t = 실제 UTC ms, c = 색 #rrggbb)
@@ -1290,7 +1296,7 @@ const drawings = (() => {
     if (d.type === 'vline') {
       const x = cx(d); if (x == null) return;
       ctx.save();
-      ctx.lineWidth = isHot ? 2.5 : 1.5;
+      ctx.lineWidth = LINE_W[sizeOf(d)] + (isHot ? 1 : 0);
       ctx.strokeStyle = isHot ? C.erase : colorOf(d);
       ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, h); ctx.stroke();
       ctx.restore();
@@ -1299,7 +1305,7 @@ const drawings = (() => {
     const y = cy(d.p);
     if (y == null) return;
     ctx.save();
-    ctx.lineWidth = isHot ? 2.5 : 1.5;
+    ctx.lineWidth = LINE_W[sizeOf(d)] + (isHot ? 1 : 0);
     const color = colorOf(d);
     switch (d.type) {
       case 'hline': {
@@ -1313,14 +1319,14 @@ const drawings = (() => {
         ctx.strokeStyle = col; ctx.fillStyle = col;
         const yy = Math.round(y) + 0.5;
         ctx.beginPath(); ctx.moveTo(Math.max(x, -10), yy); ctx.lineTo(w, yy); ctx.stroke();
-        ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, RAY_R[sizeOf(d)], 0, Math.PI * 2); ctx.fill();
         break;
       }
       case 'dot': {
         const x = cx(d); if (x == null) break;
         ctx.fillStyle = isHot ? C.erase : color;
         ctx.strokeStyle = C.bg; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(x, y, isHot ? 6 : 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, DOT_R[sizeOf(d)] + (isHot ? 1.5 : 0), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         break;
       }
       case 'box': {
@@ -1431,7 +1437,18 @@ const drawings = (() => {
     refresh: () => requestUpdate(),
     all: () => list.slice(),
     count: () => list.length,
-    add(d) { snapshot(); list.push({ id: newId(), ...d }); persist(); },
+    // 1초 리플레이 중에 그린 그림은 그 문제(시작 시각 q)에 묶인다 → 다른 문제를 시작하면 지운다
+    add(d) {
+      snapshot();
+      const w = SIZE_TYPES.includes(d.type) && d.w == null ? { w: toolSizes[d.type] || 2 } : {};
+      list.push({ id: newId(), ...d, ...w, ...(Q.on && Q.t0 ? { q: Q.t0 } : {}) }); persist();
+    },
+    dropOtherQ(t0) {
+      const n = list.filter(d => d.q && d.q !== t0).length;
+      if (!n) return 0;
+      snapshot(); list = list.filter(d => !(d.q && d.q !== t0)); hot = null; sel = null; persist();
+      return n;
+    },
     remove(id) { snapshot(); list = list.filter(d => d.id !== id); hot = null; if (sel === id) sel = null; persist(); },
     snapshot,
     undo() {
@@ -1535,6 +1552,26 @@ function renderSwatches() {
       toolColors[type] = c; saveToolColors();
       const id = drawings.getSel();
       if (id) { drawings.snapshot(); drawings.patch(id, { c }); drawings.save(); }
+      drawings.refresh();
+      renderSwatches();
+    });
+    box.appendChild(b);
+  }
+  if (!SIZE_TYPES.includes(type)) return;
+  const curW = sd ? sizeOf(sd) : toolSizes[type];
+  const sep = document.createElement('span'); sep.className = 'sz-sep'; box.appendChild(sep);
+  for (const s of [1, 2, 3]) {
+    const b = document.createElement('button');
+    b.className = 'szb' + (s === curW ? ' on' : '');
+    b.title = ['', '얇게', '중간', '두껍게'][s];
+    const i = document.createElement('i');
+    if (type === 'dot') { const r = DOT_R[s] * 2; i.style.cssText = `width:${r}px;height:${r}px;border-radius:50%`; }
+    else i.style.cssText = `width:16px;height:${LINE_W[s]}px`;
+    b.appendChild(i);
+    b.addEventListener('click', () => {
+      toolSizes[type] = s; saveToolSizes();
+      const id = drawings.getSel();
+      if (id) { drawings.snapshot(); drawings.patch(id, { w: s }); drawings.save(); }
       drawings.refresh();
       renderSwatches();
     });
@@ -3317,6 +3354,7 @@ const q = (() => {
     setPlay(false);
     Object.assign(Q, { gen: Q.gen + 1, t0, base: Math.floor(t0 / 3600) * 3600, n: 0, end: false, acc: 0, guesses: [], vt: null, vtrades: [], O: [], H: [], L: [], C: [], V: [], B: [] });
     vtCloseForm(); vtDrawLines(); vtUi();
+    const gone = drawings.dropOtherQ(t0);
     Q.p = t0 - Q.base;
     const gen = Q.gen;
     setBusy(true); toast('1초봉 받는 중…', { ms: 30000 });
@@ -3329,7 +3367,7 @@ const q = (() => {
       Q.on = true; S.gen++; S.loadingLeft = S.loadingRight = false;
       $('qbar').hidden = false; wrap.classList.add('replaying');
       rebuild(st);
-      toast(`${fmtSec(t0).slice(0, 11)}부터 1초씩 — ▶ 재생`, { ms: 2500 });
+      toast(`${fmtSec(t0).slice(0, 11)}부터 1초씩 — ▶ 재생${gone ? ` · 지난 문제 그림 ${gone}개 지움` : ''}`, { ms: 2500 });
     } catch (e) {
       if (gen === Q.gen) { Q.t0 = 0; refreshAll(); toast('1초봉을 받지 못했습니다', { error: true, detail: e.message, retry: () => start(tSec) }); }
     } finally { setBusy(false); }
@@ -3529,7 +3567,8 @@ const q = (() => {
   // 캡쳐: 차트 그림(그린 선 포함) + 위에 시각·포지션 한 줄 → 폰은 공유 시트, PC는 파일로
   function shot() {
     let cv;
-    try { cv = chart.takeScreenshot(); } catch (e) { toast('캡쳐하지 못했습니다', { error: true, detail: e.message }); return; }
+    // takeScreenshot(true): 위 층(그림·1초 시작선·가상 매매 표시)까지 담는다
+    try { cv = chart.takeScreenshot(true); } catch (e) { toast('캡쳐하지 못했습니다', { error: true, detail: e.message }); return; }
     const s = cv.width / Math.max(1, $('chart').clientWidth), head = Math.round(44 * s);
     const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height + head;
     const c = out.getContext('2d');
