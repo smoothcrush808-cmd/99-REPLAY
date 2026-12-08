@@ -2105,7 +2105,7 @@ function applyPhone() {
   html.style.setProperty('--top-h', document.querySelector('.top').offsetHeight + 'px');
   if (h !== was) $('side').classList.remove('ov-open');
   $('sideBtn').classList.toggle('on', h ? overlayOpen() : !appEl.classList.contains('noside'));
-  chart.applyOptions({ layout: { fontSize: ph ? 12 : 11 } });
+  chart.applyOptions({ layout: { fontSize: ph ? 10 : 11 } }); // 폰: 축 글씨를 줄여 차트 칸을 넓힌다 (12-08, 예전 12)
   updateLegend(); refreshAll();
 }
 $('sideBtn').addEventListener('click', () => {
