@@ -3366,6 +3366,7 @@ const q = (() => {
       if (gen !== Q.gen) return;
       Q.on = true; S.gen++; S.loadingLeft = S.loadingRight = false;
       $('qbar').hidden = false; wrap.classList.add('replaying');
+      fitBar();
       rebuild(st);
       toast(`${fmtSec(t0).slice(0, 11)}부터 1초씩 — ▶ 재생${gone ? ` · 지난 문제 그림 ${gone}개 지움` : ''}`, { ms: 2500 });
     } catch (e) {
@@ -3437,6 +3438,7 @@ const q = (() => {
     const at = (Q.base + Q.p) * 1000;
     Q.on = false; Q.gen++;
     $('qbar').hidden = true; wrap.classList.remove('replaying');
+    fitBar();
     S.bars = []; S.ms = []; shownLen = 0; delete cache[S.iv];
     jumpTo(at, { mark: false, pos: 0.5 });
     if (Q.vtrades.length) toast(`가상 매매 ${Q.vtrades.length}건 — 그 뒤 실제 흐름과 비교해 보세요`, { ms: 3000 });
@@ -3601,6 +3603,15 @@ const q = (() => {
   ['vtSL', 'vtTP', 'vtLev', 'vtSize'].forEach(id => $(id).addEventListener('input', vtCalc));
   $('vtLog').addEventListener('click', vtCopy);
   $('qShot').addEventListener('click', shot);
+  // 막대가 시간축(날짜)·아래 봉을 가리지 않게: 1초 리플레이 중엔 차트 아래 끝을 막대 위로 올린다
+  // (offsetTop 기준 — 와이드는 CSS로 돌려 놓아 화면 좌표가 아니라 배치 좌표로 잰다)
+  function fitBar() {
+    const qb = $('qbar'), el = $('chart');
+    const h = Q.on && !qb.hidden && qb.offsetParent === wrap ? Math.max(0, wrap.clientHeight - qb.offsetTop + 2) : 0;
+    const v = h ? `${h}px` : '';
+    if (el.style.bottom !== v) el.style.bottom = v;
+  }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(fitBar); ro.observe($('qbar')); ro.observe(wrap); }
   $('qPlay').addEventListener('click', () => setPlay(!Q.play));
   $('qBar').addEventListener('click', nextBar);
   $('qEnd').addEventListener('click', end);
