@@ -1198,6 +1198,12 @@ function labelTextColor(hex) {
 const toolColors = { ...DEFAULT_COLOR };
 for (const [k, v] of Object.entries(store.get(PREF_KEY, {}).colors || {})) if (k in toolColors && isHex(v)) toolColors[k] = v;
 function saveToolColors() { store.set(PREF_KEY, { ...store.get(PREF_KEY, {}), colors: toolColors }); }
+// 굵기 3단계 (그림의 w: 1 얇게 · 2 중간 = 예전 굵기 · 3 두껍게) — 도구별 마지막에 쓴 굵기를 기억
+const LINE_W = { 1: 1, 2: 1.5, 3: 3 }, DOT_R = { 1: 3, 2: 4.5, 3: 7 }, RAY_R = { 1: 2.5, 2: 3, 3: 4.5 };
+const SIZE_TYPES = ['hline', 'vline', 'ray', 'dot', 'box'];
+const toolSizes = { hline: 2, vline: 2, ray: 2, dot: 2, box: 2, ...(store.get(PREF_KEY, {}).sizes || {}) };
+const sizeOf = d => ([1, 2, 3].includes(d.w) ? d.w : 2);
+function saveToolSizes() { store.set(PREF_KEY, { ...store.get(PREF_KEY, {}), sizes: toolSizes }); }
 
 // ───────────────────────── 그림 (시각·가격으로 저장 → 확대·스크롤·간격 변경에도 따라온다)
 // 저장 형식: { id, type: 'hline'|'vline'|'ray'|'dot'|'box'|'text', p?, t?, p2?, t2?, c?, text? }  (t = 실제 UTC ms, c = 색 #rrggbb)
@@ -1290,7 +1296,7 @@ const drawings = (() => {
     if (d.type === 'vline') {
       const x = cx(d); if (x == null) return;
       ctx.save();
-      ctx.lineWidth = isHot ? 2.5 : 1.5;
+      ctx.lineWidth = LINE_W[sizeOf(d)] + (isHot ? 1 : 0);
       ctx.strokeStyle = isHot ? C.erase : colorOf(d);
       ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, h); ctx.stroke();
       ctx.restore();
@@ -1299,7 +1305,7 @@ const drawings = (() => {
     const y = cy(d.p);
     if (y == null) return;
     ctx.save();
-    ctx.lineWidth = isHot ? 2.5 : 1.5;
+    ctx.lineWidth = LINE_W[sizeOf(d)] + (isHot ? 1 : 0);
     const color = colorOf(d);
     switch (d.type) {
       case 'hline': {
@@ -1313,14 +1319,14 @@ const drawings = (() => {
         ctx.strokeStyle = col; ctx.fillStyle = col;
         const yy = Math.round(y) + 0.5;
         ctx.beginPath(); ctx.moveTo(Math.max(x, -10), yy); ctx.lineTo(w, yy); ctx.stroke();
-        ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, RAY_R[sizeOf(d)], 0, Math.PI * 2); ctx.fill();
         break;
       }
       case 'dot': {
         const x = cx(d); if (x == null) break;
         ctx.fillStyle = isHot ? C.erase : color;
         ctx.strokeStyle = C.bg; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(x, y, isHot ? 6 : 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, DOT_R[sizeOf(d)] + (isHot ? 1.5 : 0), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         break;
       }
       case 'box': {
@@ -1432,7 +1438,11 @@ const drawings = (() => {
     all: () => list.slice(),
     count: () => list.length,
     // 1초 리플레이 중에 그린 그림은 그 문제(시작 시각 q)에 묶인다 → 다른 문제를 시작하면 지운다
-    add(d) { snapshot(); list.push({ id: newId(), ...d, ...(Q.on && Q.t0 ? { q: Q.t0 } : {}) }); persist(); },
+    add(d) {
+      snapshot();
+      const w = SIZE_TYPES.includes(d.type) && d.w == null ? { w: toolSizes[d.type] || 2 } : {};
+      list.push({ id: newId(), ...d, ...w, ...(Q.on && Q.t0 ? { q: Q.t0 } : {}) }); persist();
+    },
     dropOtherQ(t0) {
       const n = list.filter(d => d.q && d.q !== t0).length;
       if (!n) return 0;
@@ -1542,6 +1552,26 @@ function renderSwatches() {
       toolColors[type] = c; saveToolColors();
       const id = drawings.getSel();
       if (id) { drawings.snapshot(); drawings.patch(id, { c }); drawings.save(); }
+      drawings.refresh();
+      renderSwatches();
+    });
+    box.appendChild(b);
+  }
+  if (!SIZE_TYPES.includes(type)) return;
+  const curW = sd ? sizeOf(sd) : toolSizes[type];
+  const sep = document.createElement('span'); sep.className = 'sz-sep'; box.appendChild(sep);
+  for (const s of [1, 2, 3]) {
+    const b = document.createElement('button');
+    b.className = 'szb' + (s === curW ? ' on' : '');
+    b.title = ['', '얇게', '중간', '두껍게'][s];
+    const i = document.createElement('i');
+    if (type === 'dot') { const r = DOT_R[s] * 2; i.style.cssText = `width:${r}px;height:${r}px;border-radius:50%`; }
+    else i.style.cssText = `width:16px;height:${LINE_W[s]}px`;
+    b.appendChild(i);
+    b.addEventListener('click', () => {
+      toolSizes[type] = s; saveToolSizes();
+      const id = drawings.getSel();
+      if (id) { drawings.snapshot(); drawings.patch(id, { w: s }); drawings.save(); }
       drawings.refresh();
       renderSwatches();
     });
