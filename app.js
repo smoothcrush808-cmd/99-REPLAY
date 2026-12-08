@@ -1068,9 +1068,12 @@ const marks = (() => {
       for (const [t, p, lab, col] of pts) {
         const px = timeToX(Math.floor((t + KST) / sec()) * sec()), py = series.priceToCoordinate(p);
         if (px == null || py == null || px < -20 || px > w + 20) continue;
-        ctx.save(); ctx.fillStyle = col; ctx.strokeStyle = C.bg; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.rect(px - 5 * k, py - 5 * k, 10 * k, 10 * k); ctx.fill(); ctx.stroke(); ctx.restore();
-        tag(ctx, px + 8 * k, py - LH() / 2, lab, 'rgba(10,14,20,0.85)', col);
+        // 작게: 진행 중인 봉을 가리지 않게 (12-08) — 6px 네모 + 바탕 없는 작은 글씨
+        ctx.save(); ctx.fillStyle = col; ctx.strokeStyle = C.bg; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.rect(px - 3, py - 3, 6, 6); ctx.fill(); ctx.stroke();
+        ctx.font = "600 10px 'IBM Plex Mono', Menlo, monospace"; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,14,20,0.9)'; ctx.strokeText(lab, px + 6, py + 9);
+        ctx.fillText(lab, px + 6, py + 9); ctx.restore();
       }
     }
   }
@@ -3334,7 +3337,8 @@ const q = (() => {
     return `${pad(d.getUTCMonth() + 1)}.${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
   }
   function info() {
-    $('qClock').textContent = fmtSec(Q.base + Q.p);
+    const fs = fmtSec(Q.base + Q.p);
+    $('qClock').innerHTML = `<span class="d">${fs.slice(0, 6)}</span>${fs.slice(6)}`;
     $('qInfo').textContent = `${fmtSec(Q.t0).slice(0, 11)}부터`;
   }
 
@@ -3411,7 +3415,7 @@ const q = (() => {
   }
   function setPlay(v) {
     Q.play = !!v && Q.on; Q.acc = 0;
-    const b = $('qPlay'); b.textContent = Q.play ? '⏸ 멈춤' : '▶ 재생'; b.classList.toggle('on', Q.play);
+    const b = $('qPlay'); b.innerHTML = Q.play ? '⏸<span class="lbl"> 멈춤</span>' : '▶<span class="lbl"> 재생</span>'; b.classList.toggle('on', Q.play);
     if (Q.play && !raf) { lastTs = performance.now(); raf = requestAnimationFrame(loop); }
   }
   async function setIv(iv) {
@@ -3532,7 +3536,7 @@ const q = (() => {
     $('vtPos').hidden = $('vtEdit').hidden = $('vtClose').hidden = !v;
     if (v && px != null) {
       const r = rOf(v, px), a = accOf(v, px), cls = a >= 0 ? 'up' : 'dn';
-      $('vtPos').innerHTML = `${v.dir > 0 ? '롱' : '숏'} ${fmtPrice(v.ep)} <span class="${cls}">${r == null ? '' : (r >= 0 ? '+' : '') + r.toFixed(2) + 'R '}${fmtPct(a * 100)}</span>`;
+      $('vtPos').innerHTML = `${v.dir > 0 ? '롱' : '숏'} ${fmtAxis(v.ep)} <span class="${cls}">${r == null ? '' : (r >= 0 ? '+' : '') + r.toFixed(2) + 'R'}<span class="pct"> ${fmtPct(a * 100)}</span></span>`;
     }
     const n = Q.vtrades.length;
     $('vtSum').textContent = n ? `${n}건 ${(() => { const s = Q.vtrades.reduce((x, v) => x + (v.R || 0), 0); return (s >= 0 ? '+' : '') + s.toFixed(2) + 'R'; })()}` : '';
@@ -3576,10 +3580,14 @@ const q = (() => {
     const c = out.getContext('2d');
     c.fillStyle = C.bg; c.fillRect(0, 0, out.width, head); c.drawImage(cv, 0, head);
     c.font = `600 ${Math.round(14 * s)}px ui-monospace, Menlo, monospace`; c.fillStyle = '#e6edf3'; c.textBaseline = 'middle';
-    const px = nowP();
-    c.fillText(`BTCUSDT ${S.iv} · ${Q.on ? fmtSec(Q.base + Q.p) : ''} · ${px != null ? fmtPrice(px) : ''}`, 10 * s, 14 * s);
+    const px = Q.on ? nowP() : null;
+    const head1 = Q.on ? `BTCUSDT ${S.iv} · ${fmtSec(Q.base + Q.p)} · ${px != null ? fmtPrice(px) : ''}`
+      : `BTCUSDT ${S.iv}${Q.t0 ? ` · ${fmtSec(Q.t0).slice(0, 11)} 시작 문제 · 끝남` : ''}`;
+    c.fillText(head1, 10 * s, 14 * s);
     c.font = `${Math.round(12 * s)}px ui-monospace, Menlo, monospace`; c.fillStyle = C.text;
-    c.fillText([$('vtPos').hidden ? '' : $('vtPos').textContent, $('vtSum').textContent ? '청산 ' + $('vtSum').textContent : ''].filter(Boolean).join(' · ') || '포지션 없음', 10 * s, 32 * s);
+    const done = Q.vtrades.map(v => `${v.dir > 0 ? '롱' : '숏'} ${fmtAxis(v.ep)}→${fmtAxis(v.xp)} ${v.R == null ? '' : (v.R >= 0 ? '+' : '') + v.R.toFixed(2) + 'R'}`);
+    const live = Q.vt && Q.on ? `보유 ${Q.vt.dir > 0 ? '롱' : '숏'} ${fmtAxis(Q.vt.ep)} ${(() => { const r = rOf(Q.vt, nowP()); return r == null ? '' : (r >= 0 ? '+' : '') + r.toFixed(2) + 'R'; })()}` : '';
+    c.fillText([live, ...done].filter(Boolean).join(' · ') || '포지션 없음', 10 * s, 32 * s);
     const name = `replay_${fmtSec(Q.on ? Q.base + Q.p : Math.floor(Date.now() / 1000)).replace(/[^0-9]/g, '')}.png`;
     const url = out.toDataURL('image/png');
     if (isPhone() && navigator.canShare) {
@@ -3610,7 +3618,10 @@ const q = (() => {
     const h = Q.on && !qb.hidden && qb.offsetParent === wrap ? Math.max(0, wrap.clientHeight - qb.offsetTop + 2) : 0;
     const v = h ? `${h}px` : '';
     if (el.style.bottom !== v) el.style.bottom = v;
+    try { wrap.style.setProperty('--pw', `${chart.priceScale('right').width() + 6}px`); } catch {}
   }
+  // 가격축 폭이 바뀌면(자릿수) 캡쳐 버튼 자리도 따라간다
+  ts.subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(fitBar));
   if (window.ResizeObserver) { const ro = new ResizeObserver(fitBar); ro.observe($('qbar')); ro.observe(wrap); }
   $('qPlay').addEventListener('click', () => setPlay(!Q.play));
   $('qBar').addEventListener('click', nextBar);
