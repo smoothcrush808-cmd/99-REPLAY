@@ -321,7 +321,7 @@ const blindOn = () => !!(R.trade && R.blind);
 let MODE = 'my';
 // 1초 리플레이 상태 — 고른 봉부터 바이낸스 1초봉으로 봉을 다시 쌓는다 (아래 1초 리플레이 절)
 // base = 1초봉 첫 초(고른 봉의 시 정각, UTC) · p = 지금까지 쌓은 초 수 · n = 받아 둔 초 수 · O~B = 초마다 시고저종·거래량·시장가 매수
-const Q = { on: false, picking: false, gen: 0, t0: 0, base: 0, p: 0, n: 0, end: false, play: false, speed: 15, acc: 0, guesses: [],
+const Q = { on: false, picking: false, vpick: null, vt: null, vtrades: [], gen: 0, t0: 0, base: 0, p: 0, n: 0, end: false, play: false, speed: 15, acc: 0, guesses: [],
   O: [], H: [], L: [], C: [], V: [], B: [] };
 
 // 실제로 그리는 봉 수: 블라인드면 now 전에 닫힌 봉까지
@@ -1061,6 +1061,18 @@ const marks = (() => {
       ctx.beginPath(); ctx.arc(gx, gy, 5 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
       tag(ctx, gx + 8 * k, gy - LH() / 2, g.k, 'rgba(10,14,20,0.85)', col);
     }
+    // 가상 매매: 진입 ▲▼ · 청산 ■ + R
+    for (const v of Q.vt ? [...Q.vtrades, Q.vt] : Q.vtrades) {
+      const pts = [[v.t, v.ep, v.dir > 0 ? '롱' : '숏', v.dir > 0 ? C.up : C.down]];
+      if (v.xt) pts.push([v.xt, v.xp, `${v.why}${v.R == null ? '' : ' ' + (v.R >= 0 ? '+' : '') + v.R.toFixed(2) + 'R'}`, C.exit]);
+      for (const [t, p, lab, col] of pts) {
+        const px = timeToX(Math.floor((t + KST) / sec()) * sec()), py = series.priceToCoordinate(p);
+        if (px == null || py == null || px < -20 || px > w + 20) continue;
+        ctx.save(); ctx.fillStyle = col; ctx.strokeStyle = C.bg; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.rect(px - 5 * k, py - 5 * k, 10 * k, 10 * k); ctx.fill(); ctx.stroke(); ctx.restore();
+        tag(ctx, px + 8 * k, py - LH() / 2, lab, 'rgba(10,14,20,0.85)', col);
+      }
+    }
   }
 
   function draw(ctx, w, h) {
@@ -1581,7 +1593,7 @@ $('hintEditText').addEventListener('click', () => {
   const d = drawings.get(drawings.getSel());
   if (d && d.type === 'text') openTextModal({ mode: 'edit', id: d.id }, d.text);
 });
-$('hintCancel').addEventListener('click', () => { R.pick = false; Q.picking = false; select(null); setTool(null); });
+$('hintCancel').addEventListener('click', () => { R.pick = false; Q.picking = false; Q.vpick = null; select(null); setTool(null); });
 $('hintDelete').addEventListener('click', () => { const id = drawings.getSel(); select(null); if (id) drawings.remove(id); });
 
 function pointAt(x, y) {
@@ -1663,6 +1675,7 @@ chartEl.addEventListener('pointercancel', endTap, true);
 
 function onTap(x, y) {
   if (Q.picking) { const pt = pointAt(x, y); if (pt) q.start(pt.t / 1000); return; } // 1초 리플레이: 시작할 봉
+  if (Q.vpick) { const pt = pointAt(x, y); q.vtPicked(pt ? pt.p : null); return; } // 가상 주문: 스탑·타겟 자리
   if (R.pick) { replay.pickAt(y); return; } // 리플레이: 내 스탑 자리 찍기
   if (!tool) {
     // 도구 없이 탭: 그림을 고르면 수정 모드, 매매 마커면 원문 카드, 빈 곳이면 해제
@@ -3179,6 +3192,7 @@ document.addEventListener('keydown', e => {
   if (Q.on) {
     if (e.key === ' ') { e.preventDefault(); q.toggle(); return; }
     if (e.key === 'ArrowRight') { e.preventDefault(); q.nextBar(); return; }
+    if (e.key === '[' || e.key === ']') { e.preventDefault(); q.speedStep(e.key === ']' ? 1 : -1); return; }
   }
   // 리플레이: → 1봉 · Shift+→ 다음 사건 · Space 자동재생
   if (R.trade) {
@@ -3301,7 +3315,8 @@ const q = (() => {
     const t0 = Math.floor(Math.max(klines.startMs() / 1000, tSec) / 60) * 60;
     if (t0 > now - 600) { toast('너무 최근입니다 — 10분 넘게 지난 봉을 고르세요', { error: true }); return; }
     setPlay(false);
-    Object.assign(Q, { gen: Q.gen + 1, t0, base: Math.floor(t0 / 3600) * 3600, n: 0, end: false, acc: 0, guesses: [], O: [], H: [], L: [], C: [], V: [], B: [] });
+    Object.assign(Q, { gen: Q.gen + 1, t0, base: Math.floor(t0 / 3600) * 3600, n: 0, end: false, acc: 0, guesses: [], vt: null, vtrades: [], O: [], H: [], L: [], C: [], V: [], B: [] });
+    vtCloseForm(); vtDrawLines(); vtUi();
     Q.p = t0 - Q.base;
     const gen = Q.gen;
     setBusy(true); toast('1초봉 받는 중…', { ms: 30000 });
@@ -3329,13 +3344,15 @@ const q = (() => {
       return;
     }
     const r = ts.getVisibleLogicalRange(), len0 = S.bars.length, follow = r && r.to >= len0 - 2;
-    for (let j = 0; j < n; j++) addSec(Q.p++);
+    let hit = false;
+    for (let j = 0; j < n && !hit; j++) { addSec(Q.p); hit = vtTick(Q.p++); }
+    if (hit) setPlay(false);
     for (let i = Math.max(0, len0 - 1); i < S.bars.length; i++) series.update(plain(S.bars[i]));
     shownLen = S.bars.length; shownSrc = S.bars;
     const added = S.bars.length - len0;
     if (follow && added > 0) ts.setVisibleLogicalRange({ from: r.from + added, to: r.to + added });
     if (Q.n - Q.p < 1800) more();
-    updateLegend(); info();
+    updateLegend(); info(); vtUi();
     if (added) refreshAll();
   }
   function nextBar() {
@@ -3382,6 +3399,8 @@ const q = (() => {
     Q.picking = false;
     if (!Q.on) { showHint(null); return; }
     setPlay(false);
+    if (Q.vt) vtExit(nowP(), '끝냄');
+    vtCloseForm();
     const at = (Q.base + Q.p) * 1000;
     Q.on = false; Q.gen++;
     $('qbar').hidden = true; wrap.classList.remove('replaying');
@@ -3390,14 +3409,178 @@ const q = (() => {
     if (Q.guesses.length) toast(`판정 ${Q.guesses.length}개 — 그 뒤 실제 흐름과 비교해 보세요`, { ms: 3000 });
   }
 
+
+  // ───── 가상 주문: 지금 가격에 진입 · 스탑/타겟은 1초봉 고가·저가로 체결 (같은 초에 둘 다 닿으면 스탑 먼저)
+  const VT_KEY = 'nine9Replay.vtrades.v1', VT_PREF = 'nine9Replay.vtPref.v1';
+  let vtLines = [], vtForm = null; // vtForm: { mode: 'new'|'edit', dir }
+  const nowP = () => (Q.p ? Q.C[Q.p - 1] : null), nowT = () => Q.base + Q.p - 1;
+  const fmtT = t => fmtSec(t).slice(6);
+  const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; };
+  function rOf(v, px) { const risk = v.dir * (v.ep - v.sl0); return risk > 0 ? v.dir * (px - v.ep) / risk : null; }
+  function accOf(v, px) { return v.dir * (px - v.ep) / v.ep * v.lev * v.size; } // 계좌 % (수수료 빼지 않음)
+  function vtDrawLines() {
+    for (const l of vtLines) series.removePriceLine(l);
+    vtLines = [];
+    const v = Q.vt; if (!v) return;
+    const add = (price, color, title, style) => vtLines.push(series.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title }));
+    add(v.ep, C.exit, v.dir > 0 ? '롱' : '숏', 2);
+    if (v.sl) add(v.sl, C.down, '스탑', 0);
+    if (v.tp) add(v.tp, C.up, '타겟', 0);
+  }
+  function vtCheck(price, dir, sl, tp) {
+    if (sl && (dir > 0 ? sl >= price : sl <= price)) return `스탑은 ${dir > 0 ? '진입가 아래' : '진입가 위'}여야 합니다`;
+    if (tp && (dir > 0 ? tp <= price : tp >= price)) return `타겟은 ${dir > 0 ? '진입가 위' : '진입가 아래'}여야 합니다`;
+    return '';
+  }
+  function vtCalc() {
+    if (!vtForm) return;
+    const ep = vtForm.mode === 'edit' ? Q.vt.ep : nowP(), dir = vtForm.dir, sl = num('vtSL'), tp = num('vtTP');
+    const lev = num('vtLev') || 1, size = (num('vtSize') || 100) / 100;
+    const bits = [];
+    if (sl) bits.push(`스탑 ${fmtPct(-Math.abs(ep - sl) / ep * 100)} → 계좌 ${fmtPct(-Math.abs(ep - sl) / ep * lev * size * 100)}`);
+    if (sl && tp) bits.push(`손익비 ${(Math.abs(tp - ep) / Math.abs(ep - sl)).toFixed(2)}`);
+    const bad = vtCheck(vtForm.mode === 'edit' ? nowP() : ep, dir, sl, tp);
+    $('vtCalc').textContent = bad || bits.join(' · ');
+  }
+  function vtOpenForm(mode, dir) {
+    if (!Q.on || !Q.p) return;
+    if (mode === 'new' && Q.vt) { toast('이미 포지션이 있습니다 — 청산 뒤 새로 들어가세요', { ms: 2500 }); return; }
+    setPlay(false);
+    vtForm = { mode, dir };
+    const pref = store.get(VT_PREF, { lev: 10, size: 50 });
+    $('vtDir').textContent = mode === 'edit' ? `${dir > 0 ? '롱' : '숏'} 수정` : `${dir > 0 ? '롱' : '숏'} ${fmtPrice(nowP())}`;
+    $('vtDir').style.color = dir > 0 ? C.up : C.down;
+    $('vtLev').value = mode === 'edit' ? Q.vt.lev : pref.lev; $('vtSize').value = mode === 'edit' ? Q.vt.size * 100 : pref.size;
+    $('vtLev').disabled = $('vtSize').disabled = mode === 'edit';
+    $('vtSL').value = mode === 'edit' && Q.vt.sl ? Q.vt.sl : ''; $('vtTP').value = mode === 'edit' && Q.vt.tp ? Q.vt.tp : '';
+    $('vtGo').textContent = mode === 'edit' ? '수정' : '진입';
+    $('vtForm').hidden = false; vtCalc();
+  }
+  function vtCloseForm() { vtForm = null; Q.vpick = null; $('vtForm').hidden = true; showHint(null); }
+  function vtGo() {
+    if (!vtForm) return;
+    const sl = num('vtSL'), tp = num('vtTP');
+    if (vtForm.mode === 'new') {
+      const ep = nowP(), dir = vtForm.dir, lev = num('vtLev') || 1, size = (num('vtSize') || 100) / 100;
+      const bad = vtCheck(ep, dir, sl, tp); if (bad) { toast(bad, { error: true }); return; }
+      store.set(VT_PREF, { lev, size: size * 100 });
+      Q.vt = { q: Q.t0, dir, t: nowT(), ep, lev, size, sl, tp, sl0: sl, tp0: tp, ev: [] };
+      toast(`가상 ${dir > 0 ? '롱' : '숏'} ${fmtPrice(ep)} — ▶로 이어 가세요`, { ms: 2000 });
+    } else {
+      const v = Q.vt, bad = vtCheck(nowP(), v.dir, sl, tp); if (bad) { toast(bad, { error: true }); return; }
+      if (sl !== v.sl) v.ev.push({ t: nowT(), k: '스탑', from: v.sl, to: sl });
+      if (tp !== v.tp) v.ev.push({ t: nowT(), k: '타겟', from: v.tp, to: tp });
+      v.sl = sl; v.tp = tp;
+      if (!v.sl0 && sl) v.sl0 = sl; // 처음 스탑이 없었으면 첫 스탑을 R 기준으로
+    }
+    vtCloseForm(); vtDrawLines(); vtUi(); refreshAll();
+  }
+  function vtExit(px, why, t = nowT()) {
+    const v = Q.vt; if (!v) return;
+    Object.assign(v, { xt: t, xp: px, why, R: rOf(v, px), acc: accOf(v, px) });
+    Q.vtrades.push(v); Q.vt = null;
+    const all = store.get(VT_KEY, []); all.push(v); store.set(VT_KEY, all.slice(-500));
+    vtDrawLines(); vtUi(); refreshAll();
+    toast(`${why} ${fmtPrice(px)} · ${v.R == null ? '' : (v.R >= 0 ? '+' : '') + v.R.toFixed(2) + 'R · '}계좌 ${fmtPct(v.acc * 100)}`, { ms: 4000 });
+  }
+  // i번째 초가 쌓일 때 — 스탑/타겟 체결이면 true (재생을 멈춘다)
+  function vtTick(i) {
+    const v = Q.vt; if (!v) return false;
+    const t = Q.base + i, H = Q.H[i], L = Q.L[i];
+    if (v.sl && (v.dir > 0 ? L <= v.sl : H >= v.sl)) { vtExit(v.sl, '스탑', t); return true; }
+    if (v.tp && (v.dir > 0 ? H >= v.tp : L <= v.tp)) { vtExit(v.tp, '타겟', t); return true; }
+    return false;
+  }
+  function vtUi() {
+    const v = Q.vt, px = nowP();
+    $('vtLong').hidden = $('vtShort').hidden = !!v;
+    $('vtPos').hidden = $('vtEdit').hidden = $('vtClose').hidden = !v;
+    if (v && px != null) {
+      const r = rOf(v, px), a = accOf(v, px), cls = a >= 0 ? 'up' : 'dn';
+      $('vtPos').innerHTML = `${v.dir > 0 ? '롱' : '숏'} ${fmtPrice(v.ep)} <span class="${cls}">${r == null ? '' : (r >= 0 ? '+' : '') + r.toFixed(2) + 'R '}${fmtPct(a * 100)}</span>`;
+    }
+    const n = Q.vtrades.length;
+    $('vtSum').textContent = n ? `${n}건 ${(() => { const s = Q.vtrades.reduce((x, v) => x + (v.R || 0), 0); return (s >= 0 ? '+' : '') + s.toFixed(2) + 'R'; })()}` : '';
+  }
+  function vtText() {
+    const L = [`가상 매매 · ${fmtSec(Q.t0).slice(0, 11)} 시작 문제`];
+    const one = (v, i) => {
+      const s = [`${i + 1}. ${v.dir > 0 ? '롱' : '숏'} ${fmtT(v.t)} ${fmtPrice(v.ep)} · ${v.lev}배 ${Math.round(v.size * 100)}%`,
+        `   스탑 ${v.sl0 ? fmtPrice(v.sl0) : '없음'} · 타겟 ${v.tp0 ? fmtPrice(v.tp0) : '없음'}`];
+      for (const e of v.ev) s.push(`   ${fmtT(e.t)} ${e.k} ${e.from ? fmtPrice(e.from) : '없음'} → ${e.to ? fmtPrice(e.to) : '없음'}`);
+      if (v.xt) s.push(`   ${v.why} ${fmtT(v.xt)} ${fmtPrice(v.xp)} → ${v.R == null ? '' : (v.R >= 0 ? '+' : '') + v.R.toFixed(2) + 'R · '}계좌 ${fmtPct(v.acc * 100)}`);
+      else s.push(`   보유 중 (${fmtT(nowT())} ${fmtPrice(nowP())})`);
+      return s.join('\n');
+    };
+    const list = Q.vt ? [...Q.vtrades, Q.vt] : Q.vtrades;
+    if (!list.length) L.push('(매매 없음)'); else list.forEach((v, i) => L.push(one(v, i)));
+    return L.join('\n');
+  }
+  async function vtCopy() {
+    const t = vtText();
+    try { await navigator.clipboard.writeText(t); toast('가상 매매 기록을 복사했습니다', { ms: 2000 }); }
+    catch { if (navigator.share) navigator.share({ text: t }).catch(() => {}); else toast(t, { ms: 8000 }); }
+  }
+  function vtPick(k) {
+    if (!vtForm) return;
+    Q.vpick = k;
+    showHint(`${k === 'sl' ? '스탑' : '타겟'} 자리를 차트에서 누르세요`);
+  }
+  function vtPicked(p) {
+    const k = Q.vpick; Q.vpick = null; showHint(null);
+    if (!k || p == null) return;
+    $(k === 'sl' ? 'vtSL' : 'vtTP').value = Math.round(p * 100) / 100; vtCalc();
+  }
+  // 캡쳐: 차트 그림(그린 선 포함) + 위에 시각·포지션 한 줄 → 폰은 공유 시트, PC는 파일로
+  function shot() {
+    let cv;
+    try { cv = chart.takeScreenshot(); } catch (e) { toast('캡쳐하지 못했습니다', { error: true, detail: e.message }); return; }
+    const s = cv.width / Math.max(1, $('chart').clientWidth), head = Math.round(44 * s);
+    const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height + head;
+    const c = out.getContext('2d');
+    c.fillStyle = C.bg; c.fillRect(0, 0, out.width, head); c.drawImage(cv, 0, head);
+    c.font = `600 ${Math.round(14 * s)}px ui-monospace, Menlo, monospace`; c.fillStyle = '#e6edf3'; c.textBaseline = 'middle';
+    const px = nowP();
+    c.fillText(`BTCUSDT ${S.iv} · ${Q.on ? fmtSec(Q.base + Q.p) : ''} · ${px != null ? fmtPrice(px) : ''}`, 10 * s, 14 * s);
+    c.font = `${Math.round(12 * s)}px ui-monospace, Menlo, monospace`; c.fillStyle = C.text;
+    c.fillText([$('vtPos').hidden ? '' : $('vtPos').textContent, $('vtSum').textContent ? '청산 ' + $('vtSum').textContent : ''].filter(Boolean).join(' · ') || '포지션 없음', 10 * s, 32 * s);
+    const name = `replay_${fmtSec(Q.on ? Q.base + Q.p : Math.floor(Date.now() / 1000)).replace(/[^0-9]/g, '')}.png`;
+    const url = out.toDataURL('image/png');
+    if (isPhone() && navigator.canShare) {
+      const bin = atob(url.split(',')[1]), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const file = new File([u8], name, { type: 'image/png' });
+      if (navigator.canShare({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }
+    }
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  }
+
   $('secBtn').addEventListener('click', pick);
+  $('vtLong').addEventListener('click', () => vtOpenForm('new', 1));
+  $('vtShort').addEventListener('click', () => vtOpenForm('new', -1));
+  $('vtEdit').addEventListener('click', () => Q.vt && vtOpenForm('edit', Q.vt.dir));
+  $('vtClose').addEventListener('click', () => { if (Q.vt && nowP() != null) vtExit(nowP(), '청산'); });
+  $('vtGo').addEventListener('click', vtGo);
+  $('vtCancel').addEventListener('click', vtCloseForm);
+  $('vtSLpick').addEventListener('click', () => vtPick('sl'));
+  $('vtTPpick').addEventListener('click', () => vtPick('tp'));
+  ['vtSL', 'vtTP', 'vtLev', 'vtSize'].forEach(id => $(id).addEventListener('input', vtCalc));
+  $('vtLog').addEventListener('click', vtCopy);
+  $('qShot').addEventListener('click', shot);
   $('qPlay').addEventListener('click', () => setPlay(!Q.play));
   $('qBar').addEventListener('click', nextBar);
   $('qUp').addEventListener('click', () => guess('돌파'));
   $('qNo').addEventListener('click', () => guess('실패'));
   $('qEnd').addEventListener('click', end);
   $('qSpeed').addEventListener('change', e => { Q.speed = +e.target.value || 15; store.set(PREF_KEY, { ...store.get(PREF_KEY, {}), qSpeed: Q.speed }); });
-  return { pick, start, end, setIv, nextBar, toggle: () => setPlay(!Q.play) };
+  const SPEEDS = [...$('qSpeed').options].map(o => +o.value);
+  function speedStep(d) {
+    const i = Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(Q.speed) + d));
+    Q.speed = SPEEDS[i]; $('qSpeed').value = String(Q.speed);
+    store.set(PREF_KEY, { ...store.get(PREF_KEY, {}), qSpeed: Q.speed });
+    toast(`속도 ${Q.speed}×`, { ms: 900 });
+  }
+  return { pick, start, end, setIv, nextBar, toggle: () => setPlay(!Q.play), vtPicked, speedStep, SPEEDS };
 })();
 
 // ───────────────────────── 탭: 차트(1초 리플레이) · 관점방(글·장부·나인구 매매 리플레이)
@@ -3425,7 +3608,7 @@ S.iv = IVS[prefs.iv] ? prefs.iv : '5m';
 document.querySelectorAll('#ivSeg button').forEach(b => b.classList.toggle('on', b.dataset.iv === S.iv));
 if (prefs.side === false) setSide(false);
 $('markBtn').classList.toggle('on', marks.isOn());
-Q.speed = [1, 5, 15, 60, 300].includes(prefs.qSpeed) ? prefs.qSpeed : 15;
+Q.speed = q.SPEEDS.includes(prefs.qSpeed) ? prefs.qSpeed : 15;
 $('qSpeed').value = String(Q.speed);
 // 연습 문제 링크: ?q=YYYYMMDDHHmm(KST) — 그 분에서 멈춘 1초 리플레이로 바로 연다 (미래 봉을 먼저 보지 않게)
 const qParam = (() => {

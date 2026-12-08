@@ -376,6 +376,19 @@
   .qbar #qPlay { min-width:86px; }
   .qbar .q-up { border-color:var(--k-view); color:var(--k-view); }
   .qbar .q-no { border-color:var(--down); color:var(--down); }
+  .qbar .q-ord { margin-top:6px; }
+  .qbar [hidden] { display:none !important; }
+  .qbar .q-long { border-color:var(--up); color:var(--up); }
+  .qbar .q-short { border-color:var(--down); color:var(--down); }
+  .qbar .vt-pos, .qbar .vt-sum, .qbar .vt-calc { font-family:var(--mono); font-size:12px; color:var(--text); font-variant-numeric:tabular-nums; }
+  .qbar .vt-sum { color:var(--text-dim); }
+  .qbar .vt-pos .up { color:var(--up); } .qbar .vt-pos .dn { color:var(--down); }
+  .qbar .vt-form { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; padding-top:6px; border-top:1px solid var(--border2); font-size:12px; color:var(--text-dim); }
+  .qbar .vt-form[hidden] { display:none; }
+  .qbar .vt-form input { width:84px; background:var(--bg); color:var(--text); border:1px solid var(--border2); border-radius:6px; padding:6px 4px; font-size:14px; font-family:var(--mono); }
+  .qbar .vt-form #vtLev, .qbar .vt-form #vtSize { width:52px; }
+  .qbar .vt-form .btn { padding:6px 10px; min-height:34px; }
+  .qbar .vt-form .btn.on { background:var(--btc); color:var(--bg); border-color:var(--btc); }
   @media (max-width: 720px) {
     /* 폰 세로는 한 칸 — 위의 .app.noside(60px 1fr 0)가 덮지 않게 (차트 탭은 늘 noside) */
     html:not(.wide) .app.noside { grid-template-columns: minmax(0, 1fr); }
@@ -699,12 +712,32 @@
       <div class="rb-btns">
         <button class="btn" id="qPlay" title="재생 / 멈춤 (Space)">▶ 재생</button>
         <button class="btn" id="qBar" title="지금 봉 마감까지 (→)"><b>+1</b>&nbsp;봉</button>
-        <select id="qSpeed" title="속도 — 15×면 5분봉 하나가 20초">
-          <option value="1">1×</option><option value="5">5×</option><option value="15" selected>15×</option><option value="60">60×</option><option value="300">300×</option>
+        <select id="qSpeed" title="속도 — 15×면 시장 15초가 화면 1초 ( [ ] 로 한 칸씩)">
+          <option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="5">5×</option><option value="8">8×</option><option value="10">10×</option><option value="15" selected>15×</option><option value="20">20×</option><option value="30">30×</option><option value="45">45×</option><option value="60">60×</option><option value="90">90×</option><option value="120">120×</option><option value="180">180×</option><option value="300">300×</option><option value="600">600×</option>
         </select>
         <button class="btn q-up" id="qUp" title="지금 보이는 대로 — 돌파">돌파</button>
         <button class="btn q-no" id="qNo" title="지금 보이는 대로 — 돌파 실패">실패</button>
         <button class="btn end" id="qEnd" title="끝내기 — 정적 시세로 돌아가 그 뒤 실제 흐름이 보인다">✕</button>
+      </div>
+      <!-- 가상 주문 -->
+      <div class="rb-btns q-ord">
+        <button class="btn q-long" id="vtLong" title="가상 롱 — 지금 가격에 진입 (멈추고 스탑·타겟을 정한다)">롱</button>
+        <button class="btn q-short" id="vtShort" title="가상 숏 — 지금 가격에 진입">숏</button>
+        <span class="vt-pos" id="vtPos" hidden></span>
+        <button class="btn" id="vtEdit" title="스탑·타겟 옮기기" hidden>수정</button>
+        <button class="btn q-no" id="vtClose" title="지금 가격에 청산" hidden>청산</button>
+        <span class="vt-sum" id="vtSum"></span>
+        <button class="btn" id="vtLog" title="가상 매매 기록 복사">📋</button>
+        <button class="btn" id="qShot" title="지금 화면 캡쳐 — 폰은 공유, PC는 저장">📷</button>
+      </div>
+      <div class="vt-form" id="vtForm" hidden>
+        <b id="vtDir"></b>
+        <label>배율 <input id="vtLev" type="number" inputmode="decimal" step="any"></label>
+        <label>비중% <input id="vtSize" type="number" inputmode="decimal" step="any"></label>
+        <label>스탑 <input id="vtSL" type="number" inputmode="decimal" step="any"></label><button class="btn" id="vtSLpick" title="차트에서 스탑 자리 누르기">📍</button>
+        <label>타겟 <input id="vtTP" type="number" inputmode="decimal" step="any"></label><button class="btn" id="vtTPpick" title="차트에서 타겟 자리 누르기">📍</button>
+        <span class="vt-calc" id="vtCalc"></span>
+        <button class="btn on" id="vtGo">진입</button><button class="btn" id="vtCancel">취소</button>
       </div>
     </div>
   </main>
@@ -922,6 +955,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.1.0/dist/lightweight-charts.standalone.production.js"></script>
 <!-- 고칠 때마다 v를 올린다: 배포 직후 브라우저가 옛 app.js를 쓰지 않도록 -->
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>
