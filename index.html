@@ -376,7 +376,18 @@
   .qbar #qPlay { min-width:86px; }
   .qbar .q-up { border-color:var(--k-view); color:var(--k-view); }
   .qbar .q-no { border-color:var(--down); color:var(--down); }
-  .qbar .q-ord { margin-top:6px; }
+  .qbar.forming > .rb-btns { display:none !important; }
+  /* 가로(폰 가로·와이드): 막대를 한 줄로 — 시계 + 버튼, 주문 창은 버튼 자리를 대신한다 */
+  html.phone-h .qbar:not([hidden]) { flex-direction:row; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 6px; left:4px; right:4px; bottom:4px; max-width:none; }
+  html.phone-h .qbar .rb-top b, html.phone-h .qbar #qInfo { display:none; }
+  html.phone-h .qbar .q-clock { margin-left:0; font-size:13px; }
+  html.phone-h .qbar .rb-btns { flex:1; gap:4px; }
+  html.phone-h .qbar .rb-btns .btn, html.phone-h .qbar .vt-form .btn { min-height:32px; padding:4px 7px; font-size:12px; min-width:0; }
+  html.phone-h .qbar #qPlay { min-width:0; }
+  html.phone-h .qbar .rb-btns select { min-height:32px; padding:4px 2px; }
+  html.phone-h .qbar .vt-form { flex:1; margin-top:0; padding-top:0; border-top:0; gap:4px; }
+  html.phone-h .qbar .vt-form input { width:72px; padding:4px; font-size:13px; }
+  html.phone-h .qbar .vt-form #vtLev, html.phone-h .qbar .vt-form #vtSize { width:40px; }
   .qbar [hidden] { display:none !important; }
   .qbar .q-long { border-color:var(--up); color:var(--up); }
   .qbar .q-short { border-color:var(--down); color:var(--down); }
@@ -717,10 +728,7 @@
         </select>
         <button class="btn q-up" id="qUp" title="지금 보이는 대로 — 돌파">돌파</button>
         <button class="btn q-no" id="qNo" title="지금 보이는 대로 — 돌파 실패">실패</button>
-        <button class="btn end" id="qEnd" title="끝내기 — 정적 시세로 돌아가 그 뒤 실제 흐름이 보인다">✕</button>
-      </div>
-      <!-- 가상 주문 -->
-      <div class="rb-btns q-ord">
+        <!-- 가상 주문 -->
         <button class="btn q-long" id="vtLong" title="가상 롱 — 지금 가격에 진입 (멈추고 스탑·타겟을 정한다)">롱</button>
         <button class="btn q-short" id="vtShort" title="가상 숏 — 지금 가격에 진입">숏</button>
         <span class="vt-pos" id="vtPos" hidden></span>
@@ -729,6 +737,7 @@
         <span class="vt-sum" id="vtSum"></span>
         <button class="btn" id="vtLog" title="가상 매매 기록 복사">📋</button>
         <button class="btn" id="qShot" title="지금 화면 캡쳐 — 폰은 공유, PC는 저장">📷</button>
+        <button class="btn end" id="qEnd" title="끝내기 — 정적 시세로 돌아가 그 뒤 실제 흐름이 보인다">✕</button>
       </div>
       <div class="vt-form" id="vtForm" hidden>
         <b id="vtDir"></b>
@@ -955,6 +964,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.1.0/dist/lightweight-charts.standalone.production.js"></script>
 <!-- 고칠 때마다 v를 올린다: 배포 직후 브라우저가 옛 app.js를 쓰지 않도록 -->
-<script src="app.js?v=29"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>

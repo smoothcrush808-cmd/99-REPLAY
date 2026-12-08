@@ -3454,9 +3454,9 @@ const q = (() => {
     $('vtLev').disabled = $('vtSize').disabled = mode === 'edit';
     $('vtSL').value = mode === 'edit' && Q.vt.sl ? Q.vt.sl : ''; $('vtTP').value = mode === 'edit' && Q.vt.tp ? Q.vt.tp : '';
     $('vtGo').textContent = mode === 'edit' ? '수정' : '진입';
-    $('vtForm').hidden = false; vtCalc();
+    $('vtForm').hidden = false; $('qbar').classList.add('forming'); vtCalc();
   }
-  function vtCloseForm() { vtForm = null; Q.vpick = null; $('vtForm').hidden = true; showHint(null); }
+  function vtCloseForm() { vtForm = null; Q.vpick = null; $('vtForm').hidden = true; $('qbar').classList.remove('forming'); showHint(null); }
   function vtGo() {
     if (!vtForm) return;
     const sl = num('vtSL'), tp = num('vtTP');
