@@ -382,6 +382,11 @@
   .qbar .q-up { border-color:var(--k-view); color:var(--k-view); }
   .qbar .q-no { border-color:var(--down); color:var(--down); }
   .qbar.forming > .rb-btns { display:none !important; }
+  /* 캡쳐 버튼: 차트 오른쪽 위(가격축 왼쪽) — 1초 리플레이 막대와 따로, 끝낸 뒤에도 쓴다 */
+  .chart-shot { position:absolute; top:6px; right:var(--pw, 64px); z-index:4; width:32px; height:30px; padding:0 !important; justify-content:center; background:rgba(16,22,31,0.85); font-size:15px; }
+  html.m-nine .chart-shot { display:none !important; }
+  /* 가로: 막대 한 줄 — 날짜·「재생」「봉」 글자·% 는 숨긴다 (날짜는 범례에 있다) */
+  html.phone-h .qbar .lbl, html.phone-h .qbar .q-clock .d, html.phone-h .qbar .vt-pos .pct { display:none; }
   /* 가로(폰 가로·와이드): 막대를 한 줄로 — 시계 + 버튼, 주문 창은 버튼 자리를 대신한다 */
   html.phone-h .qbar:not([hidden]) { flex-direction:row; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 6px; left:4px; right:4px; bottom:4px; max-width:none; }
   html.phone-h .qbar .rb-top b, html.phone-h .qbar #qInfo { display:none; }
@@ -691,6 +696,7 @@
 
   <main class="chart-wrap">
     <div id="chart"></div>
+    <button class="btn chart-shot" id="qShot" title="지금 화면 캡쳐 — 폰은 공유, PC는 저장 (1초 리플레이를 끝낸 뒤에도)">📷</button>
     <div class="legend" id="legend"></div>
     <div class="hint" id="hint">
       <div class="hint-row"><span id="hintText"></span><button id="hintEditText" hidden>글 수정</button><button id="hintDelete" class="del" hidden>삭제</button><button id="hintCancel">취소</button></div>
@@ -726,8 +732,8 @@
     <div class="rbar qbar" id="qbar" hidden>
       <div class="rb-top"><b>1초 리플레이</b><span class="info" id="qInfo"></span><span class="q-clock" id="qClock"></span></div>
       <div class="rb-btns">
-        <button class="btn" id="qPlay" title="재생 / 멈춤 (Space)">▶ 재생</button>
-        <button class="btn" id="qBar" title="지금 봉 마감까지 (→)"><b>+1</b>&nbsp;봉</button>
+        <button class="btn" id="qPlay" title="재생 / 멈춤 (Space)">▶<span class="lbl"> 재생</span></button>
+        <button class="btn" id="qBar" title="지금 봉 마감까지 (→)"><b>+1</b><span class="lbl">&nbsp;봉</span></button>
         <select id="qSpeed" title="속도 — 15×면 시장 15초가 화면 1초 ( [ ] 로 한 칸씩)">
           <option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="5">5×</option><option value="8">8×</option><option value="10">10×</option><option value="15" selected>15×</option><option value="20">20×</option><option value="30">30×</option><option value="45">45×</option><option value="60">60×</option><option value="90">90×</option><option value="120">120×</option><option value="180">180×</option><option value="300">300×</option><option value="600">600×</option>
         </select>
@@ -739,7 +745,6 @@
         <button class="btn q-no" id="vtClose" title="지금 가격에 청산" hidden>청산</button>
         <span class="vt-sum" id="vtSum"></span>
         <button class="btn" id="vtLog" title="가상 매매 기록 복사">📋</button>
-        <button class="btn" id="qShot" title="지금 화면 캡쳐 — 폰은 공유, PC는 저장">📷</button>
         <button class="btn end" id="qEnd" title="끝내기 — 정적 시세로 돌아가 그 뒤 실제 흐름이 보인다">✕</button>
       </div>
       <div class="vt-form" id="vtForm" hidden>
@@ -967,6 +972,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.1.0/dist/lightweight-charts.standalone.production.js"></script>
 <!-- 고칠 때마다 v를 올린다: 배포 직후 브라우저가 옛 app.js를 쓰지 않도록 -->
-<script src="app.js?v=35"></script>
+<script src="app.js?v=36"></script>
 </body>
 </html>
