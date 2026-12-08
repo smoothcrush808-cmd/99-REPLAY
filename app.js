@@ -1431,7 +1431,14 @@ const drawings = (() => {
     refresh: () => requestUpdate(),
     all: () => list.slice(),
     count: () => list.length,
-    add(d) { snapshot(); list.push({ id: newId(), ...d }); persist(); },
+    // 1초 리플레이 중에 그린 그림은 그 문제(시작 시각 q)에 묶인다 → 다른 문제를 시작하면 지운다
+    add(d) { snapshot(); list.push({ id: newId(), ...d, ...(Q.on && Q.t0 ? { q: Q.t0 } : {}) }); persist(); },
+    dropOtherQ(t0) {
+      const n = list.filter(d => d.q && d.q !== t0).length;
+      if (!n) return 0;
+      snapshot(); list = list.filter(d => !(d.q && d.q !== t0)); hot = null; sel = null; persist();
+      return n;
+    },
     remove(id) { snapshot(); list = list.filter(d => d.id !== id); hot = null; if (sel === id) sel = null; persist(); },
     snapshot,
     undo() {
@@ -3317,6 +3324,7 @@ const q = (() => {
     setPlay(false);
     Object.assign(Q, { gen: Q.gen + 1, t0, base: Math.floor(t0 / 3600) * 3600, n: 0, end: false, acc: 0, guesses: [], vt: null, vtrades: [], O: [], H: [], L: [], C: [], V: [], B: [] });
     vtCloseForm(); vtDrawLines(); vtUi();
+    const gone = drawings.dropOtherQ(t0);
     Q.p = t0 - Q.base;
     const gen = Q.gen;
     setBusy(true); toast('1초봉 받는 중…', { ms: 30000 });
@@ -3329,7 +3337,7 @@ const q = (() => {
       Q.on = true; S.gen++; S.loadingLeft = S.loadingRight = false;
       $('qbar').hidden = false; wrap.classList.add('replaying');
       rebuild(st);
-      toast(`${fmtSec(t0).slice(0, 11)}부터 1초씩 — ▶ 재생`, { ms: 2500 });
+      toast(`${fmtSec(t0).slice(0, 11)}부터 1초씩 — ▶ 재생${gone ? ` · 지난 문제 그림 ${gone}개 지움` : ''}`, { ms: 2500 });
     } catch (e) {
       if (gen === Q.gen) { Q.t0 = 0; refreshAll(); toast('1초봉을 받지 못했습니다', { error: true, detail: e.message, retry: () => start(tSec) }); }
     } finally { setBusy(false); }
@@ -3529,7 +3537,8 @@ const q = (() => {
   // 캡쳐: 차트 그림(그린 선 포함) + 위에 시각·포지션 한 줄 → 폰은 공유 시트, PC는 파일로
   function shot() {
     let cv;
-    try { cv = chart.takeScreenshot(); } catch (e) { toast('캡쳐하지 못했습니다', { error: true, detail: e.message }); return; }
+    // takeScreenshot(true): 위 층(그림·1초 시작선·가상 매매 표시)까지 담는다
+    try { cv = chart.takeScreenshot(true); } catch (e) { toast('캡쳐하지 못했습니다', { error: true, detail: e.message }); return; }
     const s = cv.width / Math.max(1, $('chart').clientWidth), head = Math.round(44 * s);
     const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height + head;
     const c = out.getContext('2d');
