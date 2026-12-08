@@ -3298,7 +3298,7 @@ const q = (() => {
   }
   function info() {
     $('qClock').textContent = fmtSec(Q.base + Q.p);
-    $('qInfo').textContent = `${fmtSec(Q.t0).slice(0, 11)}부터 · 판정 ${Q.guesses.length}`;
+    $('qInfo').textContent = `${fmtSec(Q.t0).slice(0, 11)}부터`;
   }
 
   function pick() {
@@ -3375,11 +3375,6 @@ const q = (() => {
     const b = $('qPlay'); b.textContent = Q.play ? '⏸ 멈춤' : '▶ 재생'; b.classList.toggle('on', Q.play);
     if (Q.play && !raf) { lastTs = performance.now(); raf = requestAnimationFrame(loop); }
   }
-  function guess(kind) {
-    if (!Q.on || !Q.p) return;
-    Q.guesses.push({ k: kind, t: Q.base + Q.p - 1, price: Q.C[Q.p - 1] });
-    info(); refreshAll();
-  }
   async function setIv(iv) {
     const was = Q.play; setPlay(false);
     S.iv = iv;
@@ -3406,7 +3401,7 @@ const q = (() => {
     $('qbar').hidden = true; wrap.classList.remove('replaying');
     S.bars = []; S.ms = []; shownLen = 0; delete cache[S.iv];
     jumpTo(at, { mark: false, pos: 0.5 });
-    if (Q.guesses.length) toast(`판정 ${Q.guesses.length}개 — 그 뒤 실제 흐름과 비교해 보세요`, { ms: 3000 });
+    if (Q.vtrades.length) toast(`가상 매매 ${Q.vtrades.length}건 — 그 뒤 실제 흐름과 비교해 보세요`, { ms: 3000 });
   }
 
 
@@ -3569,8 +3564,6 @@ const q = (() => {
   $('qShot').addEventListener('click', shot);
   $('qPlay').addEventListener('click', () => setPlay(!Q.play));
   $('qBar').addEventListener('click', nextBar);
-  $('qUp').addEventListener('click', () => guess('돌파'));
-  $('qNo').addEventListener('click', () => guess('실패'));
   $('qEnd').addEventListener('click', end);
   $('qSpeed').addEventListener('change', e => { Q.speed = +e.target.value || 15; store.set(PREF_KEY, { ...store.get(PREF_KEY, {}), qSpeed: Q.speed }); });
   const SPEEDS = [...$('qSpeed').options].map(o => +o.value);
