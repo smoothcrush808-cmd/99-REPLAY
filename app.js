@@ -1063,17 +1063,29 @@ const marks = (() => {
     }
     // 가상 매매: 진입 ▲▼ · 청산 ■ + R
     for (const v of Q.vt ? [...Q.vtrades, Q.vt] : Q.vtrades) {
-      const pts = [[v.t, v.ep, v.dir > 0 ? '롱' : '숏', v.dir > 0 ? C.up : C.down]];
-      if (v.xt) pts.push([v.xt, v.xp, `${v.why}${v.R == null ? '' : ' ' + (v.R >= 0 ? '+' : '') + v.R.toFixed(2) + 'R'}`, C.exit]);
-      for (const [t, p, lab, col] of pts) {
+      // 롱 ▲ 초록 · 숏 ▼ 빨강 · 청산 ✕ 흰색 (12-08 브루스) — 글씨는 청산의 R만
+      const pts = [[v.t, v.ep, '', v.dir > 0 ? C.up : C.down, v.dir > 0 ? 'up' : 'dn']];
+      if (v.xt) pts.push([v.xt, v.xp, v.R == null ? '' : (v.R >= 0 ? '+' : '') + v.R.toFixed(2) + 'R', C.exit, 'x']);
+      for (const [t, p, lab, col, shape] of pts) {
         const px = timeToX(Math.floor((t + KST) / sec()) * sec()), py = series.priceToCoordinate(p);
         if (px == null || py == null || px < -20 || px > w + 20) continue;
-        // 작게: 진행 중인 봉을 가리지 않게 (12-08) — 6px 네모 + 바탕 없는 작은 글씨
-        ctx.save(); ctx.fillStyle = col; ctx.strokeStyle = C.bg; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.rect(px - 3, py - 3, 6, 6); ctx.fill(); ctx.stroke();
-        ctx.font = "600 10px 'IBM Plex Mono', Menlo, monospace"; ctx.textBaseline = 'middle';
-        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,14,20,0.9)'; ctx.strokeText(lab, px + 6, py + 9);
-        ctx.fillText(lab, px + 6, py + 9); ctx.restore();
+        // 작게: 진행 중인 봉을 가리지 않게 — 꼭짓점이 그 가격을 가리킨다
+        ctx.save(); ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineJoin = 'round';
+        if (shape === 'x') {
+          ctx.lineWidth = 3.5; ctx.strokeStyle = C.bg;
+          ctx.beginPath(); ctx.moveTo(px - 4, py - 4); ctx.lineTo(px + 4, py + 4); ctx.moveTo(px + 4, py - 4); ctx.lineTo(px - 4, py + 4); ctx.stroke();
+          ctx.lineWidth = 1.8; ctx.strokeStyle = col; ctx.stroke();
+        } else {
+          const d = shape === 'up' ? 1 : -1; // ▲는 가격 아래에서 위를, ▼는 위에서 아래를 가리킨다
+          ctx.beginPath(); ctx.moveTo(px, py + d * 1); ctx.lineTo(px - 6, py + d * 11); ctx.lineTo(px + 6, py + d * 11); ctx.closePath();
+          ctx.lineWidth = 2; ctx.strokeStyle = C.bg; ctx.stroke(); ctx.fill(); // 어두운 테두리 — 같은 색 캔들 위에서도 보이게
+        }
+        if (lab) {
+          ctx.font = "600 10px 'IBM Plex Mono', Menlo, monospace"; ctx.textBaseline = 'middle';
+          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,14,20,0.9)'; ctx.strokeText(lab, px + 7, py + 9);
+          ctx.fillStyle = col; ctx.fillText(lab, px + 7, py + 9);
+        }
+        ctx.restore();
       }
     }
   }
