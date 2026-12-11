@@ -400,9 +400,12 @@
   html.phone-h .qbar .rb-btns .btn, html.phone-h .qbar .vt-form .btn { min-height:32px; padding:4px 7px; font-size:12px; min-width:0; }
   html.phone-h .qbar #qPlay { min-width:0; }
   html.phone-h .qbar .rb-btns select { min-height:32px; padding:4px 2px; }
-  html.phone-h .qbar .vt-form { flex:1; margin-top:0; padding-top:0; border-top:0; gap:4px; }
-  html.phone-h .qbar .vt-form input { width:72px; padding:4px; font-size:13px; }
-  html.phone-h .qbar .vt-form #vtLev, html.phone-h .qbar .vt-form #vtSize { width:40px; }
+  html.phone-h .qbar .vt-form { flex:1; margin-top:0; padding-top:0; border-top:0; gap:3px; white-space:nowrap; font-size:11px; }
+  html.phone-h .qbar .vt-form .vt-calc { order:9; flex:0 0 100%; overflow-x:auto; }
+  html.phone-h .qbar .vt-form .vt-calc:empty { display:none; }
+  html.phone-h .qbar.forming .q-clock, html.phone-h .qbar.forming .rb-top { display:none; }
+  html.phone-h .qbar .vt-form input { width:74px; padding:3px; }
+  html.phone-h .qbar .vt-form #vtLev, html.phone-h .qbar .vt-form #vtSize { width:34px; }
   .qbar [hidden] { display:none !important; }
   .qbar .q-long { border-color:var(--up); color:var(--up); }
   .qbar .q-short { border-color:var(--down); color:var(--down); }
@@ -496,6 +499,8 @@
   }
 
   /* ───────── 폰 (app.js가 html.phone / html.phone-h를 붙인다) ───────── */
+  /* 사파리는 글자 16px 미만인 칸을 누르면 화면을 확대하고 돌아오지 않는다 (12-11) */
+  html.phone :is(input:not([type=checkbox]):not([type=range]):not([type=file]), textarea, select) { font-size:16px !important; }
   html.phone .legend { font-size:12.5px; gap:2px 10px; flex-wrap:nowrap; white-space:nowrap; }
   /* 1초 리플레이 봉: 거래량 · 매수 %는 둘째 줄 (가격축과 겹치지 않게) */
   html.phone .legend:has(.vrow) { flex-wrap:wrap; }
