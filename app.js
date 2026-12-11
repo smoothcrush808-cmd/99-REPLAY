@@ -3582,7 +3582,7 @@ const q = (() => {
     if (!k || p == null) return;
     $(k === 'sl' ? 'vtSL' : 'vtTP').value = Math.round(p * 100) / 100; vtCalc();
   }
-  // 캡쳐: 차트 그림(그린 선 포함) + 위에 시각·포지션 한 줄 → 폰은 공유 시트, PC는 파일로
+  // 캡쳐: 차트 그림(그린 선 포함) + 위에 시각·포지션 한 줄 → 폰은 공유 시트, PC·태블릿은 클립보드(안 되면 파일로)
   function shot() {
     let cv;
     // takeScreenshot(true): 위 층(그림·1초 시작선·가상 매매 표시)까지 담는다
@@ -3602,13 +3602,17 @@ const q = (() => {
     c.fillText([live, ...done].filter(Boolean).join(' · ') || '포지션 없음', 10 * s, 32 * s);
     const name = `replay_${fmtSec(Q.on ? Q.base + Q.p : Math.floor(Date.now() / 1000)).replace(/[^0-9]/g, '')}.png`;
     const url = out.toDataURL('image/png');
-    if (isPhone() && navigator.canShare) {
-      const bin = atob(url.split(',')[1]), u8 = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-      const file = new File([u8], name, { type: 'image/png' });
-      if (navigator.canShare({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }
-    }
-    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    const bin = atob(url.split(',')[1]), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const file = new File([u8], name, { type: 'image/png' });
+    if (isPhone() && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }
+    const save = () => {
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      toast('복사가 안 돼서 파일로 저장했습니다', { ms: 2500 });
+    };
+    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') { save(); return; }
+    navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([u8], { type: 'image/png' }) })])
+      .then(() => toast('캡쳐를 복사했습니다 — 붙여넣기 하세요', { ms: 2000 }), save);
   }
 
   $('secBtn').addEventListener('click', pick);
